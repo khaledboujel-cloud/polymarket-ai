@@ -27,6 +27,8 @@ sans être décisif.
  ...
 ```
 
+Dépôt : [github.com/khaledboujel-cloud/polymarket-ai](https://github.com/khaledboujel-cloud/polymarket-ai).
+
 ## Démarrage
 
 ```bash
@@ -60,6 +62,9 @@ marchés cités cliquables, section raisonnement séparée, refus honnête) et g
 chargement et d'erreur. Aucun réglage, aucun historique. Elle lit le même `.env` que le CLI
 (`LLM_API_KEY` active l'analyse des deux côtés) et passe par le même `askQuestion()` :
 une nouvelle question annule la précédente, la réponse affichée est toujours la plus récente.
+
+Le corps d'une requête `POST /api/ask` est limité à **16 Ko** : au-delà, le serveur répond un
+`413` explicite (« Requête trop volumineuse ») au lieu de couper la connexion.
 
 ## Comment ça marche
 
@@ -139,7 +144,9 @@ modèle configuré, elle l'explique honnêtement au lieu d'inventer.
 ### Activer un modèle (optionnel)
 
 N'importe quelle API compatible OpenAI : OpenAI, OpenRouter, Groq, Mistral, DeepSeek,
-Ollama ou LM Studio en local. Copiez `.env.example` vers `.env` :
+Ollama ou LM Studio en local (le schéma et le port de `LLM_BASE_URL` sont respectés,
+par exemple `http://127.0.0.1:11434/v1` pour Ollama ou `http://127.0.0.1:1234/v1` pour
+LM Studio). Copiez `.env.example` vers `.env` :
 
 ```ini
 LLM_API_KEY=sk-...
@@ -191,7 +198,7 @@ applicable. L'outil lit des données publiques ; il ne passe aucun ordre et ne p
 ## Tests
 
 ```bash
-npm test                 # 43 tests hors ligne (texte, scoring, pertinence, résilience, serveur, réponse, rendu) + 1 live ignoré
+npm test                 # 55 tests hors ligne (texte, scoring, pertinence, résilience, serveur, réponse, rendu, moteur, séquence, transport HTTP) + 1 live ignoré
 LIVE=1 npm run test:live # bout en bout contre les vraies API Polymarket
 ```
 
@@ -228,7 +235,11 @@ polymarket-ai/
 │   ├── text.js        # normalisation, tokenisation, nombres, trigrammes
 │   ├── http.js        # HTTPS + DNS-over-HTTPS + erreurs lisibles
 │   └── llm.js         # client OpenAI-compatible (optionnel)
-├── public/            # page unique (HTML/CSS/JS servie par server.js)
+├── public/            # page unique servie par server.js
+│   ├── index.html     # formulaire, états, carte de réponse
+│   ├── app.css        # palette unique light-dark(), deux thèmes
+│   ├── app.js         # soumission → POST /api/ask, rendu du texte du CLI
+│   └── sequence.js    # seule la dernière demande peut peindre la page
 ├── test/              # tests hors ligne + test live
 ├── .env.example
 └── package.json       # zéro dépendance

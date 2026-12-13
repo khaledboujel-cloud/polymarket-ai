@@ -92,8 +92,8 @@ async function main() {
     parsed = parseArgs({
       allowPositionals: true,
       options: {
-        top: { type: 'string', short: 'n', default: '6' },
-        pool: { type: 'string', default: '2' },
+        top: { type: 'string', short: 'n' },
+        pool: { type: 'string' },
         json: { type: 'boolean', default: false },
         'no-llm': { type: 'boolean', default: false },
         'no-color': { type: 'boolean', default: false },

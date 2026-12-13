@@ -62,7 +62,8 @@ function readBody(req) {
       if (size > MAX_BODY) {
         tooBig = true;
         chunks.length = 0;
-        reject(Object.assign(new Error('Requête trop volumineuse : 16 Ko maximum.'), { status: 413 }));
+        const limit = `${MAX_BODY / 1024} Ko`;
+        reject(Object.assign(new Error(`Requête trop volumineuse : ${limit} maximum.`), { status: 413 }));
         return;
       }
       chunks.push(chunk);
@@ -122,7 +123,12 @@ async function route(req, res) {
   if (req.method === 'GET' && entry) {
     try {
       const body = await readFile(path.join(PUBLIC_DIR, entry[0]));
-      return send(res, 200, body, entry[1], 'no-cache');
+      // La limite de longueur vit dans MAX_QUESTION, pas dans le HTML.
+      const html =
+        entry[0] === 'index.html'
+          ? body.toString('utf8').replaceAll('__MAX_QUESTION__', String(MAX_QUESTION))
+          : body;
+      return send(res, 200, html, entry[1], 'no-cache');
     } catch {
       return sendJson(res, 500, { ok: false, error: 'Fichier de l’interface introuvable.' });
     }

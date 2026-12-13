@@ -13,6 +13,7 @@
  * 2. Erreurs. Un « fetch failed » ne dit rien. Ici on remonte le statut HTTP,
  *    le corps de la réponse et une piste de diagnostic.
  */
+import http from 'node:http';
 import https from 'node:https';
 
 const DEFAULT_TIMEOUT_MS = Number(process.env.POLYMARKET_TIMEOUT_MS || 20_000);
@@ -51,6 +52,24 @@ export function resolveOverrides(raw = process.env.POLYMARKET_RESOLVE) {
     if (host && /^\d{1,3}(\.\d{1,3}){3}$/.test(ip || '')) map[host] = ip;
   }
   return map;
+}
+
+const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
+
+/**
+ * Schéma, port et SNI d'une URL. Les hôtes distants gardent HTTPS/443 ; une
+ * URL locale explicite (http://127.0.0.1:11434/v1) garde son schéma et son port.
+ */
+export function endpointFor(rawUrl) {
+  const target = new URL(rawUrl);
+  const secure = target.protocol !== 'http:';
+  return {
+    secure,
+    host: target.hostname,
+    port: target.port ? Number(target.port) : secure ? 443 : 80,
+    // Node refuse un SNI qui est une IP (et le signale) : on ne l'envoie pas.
+    servername: secure && !IPV4.test(target.hostname) ? target.hostname : undefined,
+  };
 }
 
 function dnsMode() {
@@ -112,6 +131,9 @@ async function resolveHost(hostname) {
   const overrides = resolveOverrides();
   if (overrides[hostname]) return overrides[hostname];
 
+  // Une IP (ou localhost) n'a rien à résoudre : le DoH ne sert qu'aux noms.
+  if (IPV4.test(hostname) || hostname === 'localhost') return null;
+
   const cached = dnsCache.get(hostname);
   if (cached && Date.now() - cached.at < DNS_TTL_MS) return cached.ip;
 
@@ -157,13 +179,15 @@ function networkHint(host, err) {
 function requestOnce(url, { timeoutMs, ip, method = 'GET', payload = null, headers = {} }) {
   return new Promise((resolve, reject) => {
     const target = new URL(url);
+    const { secure, port, servername } = endpointFor(url);
     const body = payload ? Buffer.from(JSON.stringify(payload), 'utf8') : null;
-    const req = https.request(
+    const req = (secure ? https : http).request(
       {
         host: target.hostname,
+        port,
         path: `${target.pathname}${target.search}`,
         method,
-        servername: target.hostname,
+        servername,
         lookup: ip ? fixedLookup(ip) : undefined,
         headers: {
           accept: 'application/json',

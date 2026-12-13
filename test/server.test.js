@@ -36,6 +36,7 @@ test('la page et ses ressources sont servies avec les en-têtes de sûreté', as
     assert.match(html, /id="loading"/);
     assert.match(html, /id="error"/);
     assert.match(html, /id="result"/);
+    assert.match(html, /maxlength="500"/, 'la limite vient de MAX_QUESTION, pas du HTML');
 
     const css = await fetch(`${base}/app.css`);
     assert.equal(css.status, 200);
