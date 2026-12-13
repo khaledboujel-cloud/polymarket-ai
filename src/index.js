@@ -7,27 +7,10 @@
  * Pipeline : question → marchés Polymarket (retrieve.js) → réponse sourcée
  * (answer.js) → affichage (render.js). Aucune clé API n'est nécessaire.
  */
-import { existsSync, readFileSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 
-/** Charge .env (sans dépendance) avant d'importer les modules réseau. */
-function loadDotEnv() {
-  const path = new URL('../.env', import.meta.url);
-  if (!existsSync(path)) return;
-  for (const raw of readFileSync(path, 'utf8').split(/\r?\n/)) {
-    const line = raw.trim();
-    if (!line || line.startsWith('#')) continue;
-    const eq = line.indexOf('=');
-    if (eq === -1) continue;
-    const key = line.slice(0, eq).trim();
-    let value = line.slice(eq + 1).trim();
-    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
-      value = value.slice(1, -1);
-    }
-    if (key && process.env[key] === undefined) process.env[key] = value;
-  }
-}
+import { DEFAULTS, askQuestion } from './engine.js';
 
 // Console Windows : passe en UTF-8 pour que les accents s'affichent.
 if (process.platform === 'win32' && process.stdout.isTTY) {
@@ -37,12 +20,6 @@ if (process.platform === 'win32' && process.stdout.isTTY) {
     /* sans effet si le shell ne le permet pas */
   }
 }
-
-loadDotEnv();
-const { retrieve } = await import('./retrieve.js');
-const { composeAnswer } = await import('./answer.js');
-const { renderBrief } = await import('./render.js');
-const { disableLlm } = await import('./llm.js');
 
 const USAGE = `
 Polymarket Predict — répond à une question de prédiction avec les marchés Polymarket.
@@ -57,8 +34,8 @@ EXEMPLES
   node src/index.js "Le PSG gagne la Ligue des champions ?" --json
 
 OPTIONS
-  -n, --top <n>     Nombre de marchés à retenir (défaut 6)
-      --pool <n>    Pages de 100 marchés liquides à balayer (défaut 2)
+  -n, --top <n>     Nombre de marchés à retenir (défaut ${DEFAULTS.top})
+      --pool <n>    Pages de 100 marchés liquides à balayer (défaut ${DEFAULTS.poolPages})
       --json        Sortie JSON complète (données + réponse)
       --no-llm      Désactive tout appel modèle (rerank compris), même avec une clé
       --no-color    Désactive les couleurs
@@ -77,12 +54,6 @@ function fail(message, { hint, debug, error } = {}) {
   if (hint) process.stderr.write(`\n${hint}\n`);
   if (debug && error?.stack) process.stderr.write(`\n${error.stack}\n`);
   process.exitCode = 1;
-}
-
-function parseNumber(value, fallback, { min, max }) {
-  const n = Number(value);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.min(max, Math.max(min, Math.trunc(n)));
 }
 
 /** JSON allégé : l'historique complet (des centaines de points) est résumé. */
@@ -154,32 +125,25 @@ async function main() {
     return;
   }
 
-  const top = parseNumber(values.top, 6, { min: 1, max: 15 });
-  const poolPages = parseNumber(values.pool, 2, { min: 1, max: 6 });
   const debug = values.debug;
-  // --no-llm coupe le modèle AVANT toute récupération : sans cela, le rerank
-  // de retrieve.js appelait encore l'API malgré le drapeau.
-  disableLlm(values['no-llm']);
   const log = debug ? (message) => process.stderr.write(`[debug] ${message}\n`) : () => {};
+  const color = !values['no-color'] && process.stdout.isTTY;
 
   const showProgress = !values.json && process.stderr.isTTY;
   if (showProgress) process.stderr.write('⏳ Interrogation de Polymarket…');
 
   try {
-    const result = await retrieve(question, { top, poolPages, log });
-    const brief = await composeAnswer(result, {
+    const { brief, text } = await askQuestion(question, {
+      top: values.top,
+      poolPages: values.pool,
       useLlm: !values['no-llm'],
+      color,
       log,
     });
 
     if (showProgress) process.stderr.write('\r\x1b[K');
 
-    if (values.json) {
-      process.stdout.write(`${JSON.stringify(toJsonBrief(brief), null, 2)}\n`);
-    } else {
-      const color = !values['no-color'] && process.stdout.isTTY;
-      process.stdout.write(renderBrief(brief, { color }));
-    }
+    process.stdout.write(values.json ? `${JSON.stringify(toJsonBrief(brief), null, 2)}\n` : text);
   } catch (err) {
     if (showProgress) process.stderr.write('\r\x1b[K');
     fail(err.message, { hint: err.hint, debug, error: err });

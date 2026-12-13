@@ -1,4 +1,5 @@
 /* Une seule page, un seul appel : POST /api/ask renvoie le texte exact du CLI. */
+import { createLatest } from './sequence.js';
 
 const form = document.getElementById('ask');
 const input = document.getElementById('q');
@@ -18,21 +19,12 @@ const BADGES = {
   none: 'Aucun marché',
 };
 
+const latest = createLatest();
+
+const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+
 function escapeHtml(text) {
-  return text.replace(/[&<>"']/g, (char) => {
-    switch (char) {
-      case '&':
-        return '&amp;';
-      case '<':
-        return '&lt;';
-      case '>':
-        return '&gt;';
-      case '"':
-        return '&quot;';
-      default:
-        return '&#39;';
-    }
-  });
+  return text.replace(/[&<>"']/g, (char) => ESCAPES[char]);
 }
 
 /** Échappe le texte du CLI, puis rend cliquables les seuls liens Polymarket. */
@@ -43,6 +35,9 @@ function linkify(text) {
 }
 
 function setState(state) {
+  // Les puces restent actives pendant l'attente : cliquer la deuxième annule
+  // la première demande. Désactivées, le clic serait avalé et la réponse
+  // affichée resterait celle de la question précédente.
   loading.hidden = state !== 'loading';
   errorBox.hidden = state !== 'error';
   result.hidden = state !== 'result';
@@ -78,15 +73,17 @@ async function ask(rawQuestion) {
   input.value = question;
   setState('loading');
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 90_000);
+  // Chaque demande annule la précédente : une réponse lente ne peut plus
+  // écraser celle d'une question posée après elle.
+  const ticket = latest.begin();
+  const timer = setTimeout(() => ticket.abort(), 90_000);
 
   try {
     const response = await fetch('/api/ask', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ question }),
-      signal: controller.signal,
+      signal: ticket.signal,
     });
 
     let data = null;
@@ -95,6 +92,8 @@ async function ask(rawQuestion) {
     } catch {
       /* réponse illisible : traitée comme une erreur serveur */
     }
+
+    if (!latest.isLatest(ticket.id)) return;
 
     if (!response.ok || !data || data.ok !== true) {
       showError(
@@ -106,6 +105,7 @@ async function ask(rawQuestion) {
 
     showAnswer(data);
   } catch (err) {
+    if (!latest.isLatest(ticket.id)) return;
     if (err.name === 'AbortError') {
       showError('La requête a dépassé 90 secondes.', 'Polymarket est peut-être lent : réessayez.');
     } else {

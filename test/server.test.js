@@ -47,6 +47,20 @@ test('la page et ses ressources sont servies avec les en-têtes de sûreté', as
   });
 });
 
+test('un corps trop lourd reçoit un 413 lisible et le serveur reste debout', async () => {
+  await withServer(async (base) => {
+    const big = await post(base, JSON.stringify({ question: 'a'.repeat(20_000) }));
+    assert.equal(big.status, 413);
+    const body = await big.json();
+    assert.equal(body.ok, false);
+    assert.match(body.error, /trop volumineuse/i);
+
+    // La connexion n'est pas coupée en douce : la page répond encore.
+    const after = await fetch(`${base}/`);
+    assert.equal(after.status, 200);
+  });
+});
+
 test('les entrées invalides sont refusées avant tout appel réseau', async () => {
   await withServer(async (base) => {
     const empty = await post(base, JSON.stringify({ question: '   ' }));

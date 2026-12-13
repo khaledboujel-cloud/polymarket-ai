@@ -57,7 +57,9 @@ npm run web
 `PORT=9000 npm run web` change de port, `HOST=0.0.0.0` expose sur le réseau local.
 La page pose une question, affiche **le texte exact du CLI** (verdict, probabilité implicite,
 marchés cités cliquables, section raisonnement séparée, refus honnête) et gère les états de
-chargement et d'erreur. Aucun réglage, aucun historique.
+chargement et d'erreur. Aucun réglage, aucun historique. Elle lit le même `.env` que le CLI
+(`LLM_API_KEY` active l'analyse des deux côtés) et passe par le même `askQuestion()` :
+une nouvelle question annule la précédente, la réponse affichée est toujours la plus récente.
 
 ## Comment ça marche
 
@@ -213,6 +215,7 @@ LIVE=1 npm run test:live # bout en bout contre les vraies API Polymarket
 ```
 polymarket-ai/
 ├── src/
+│   ├── engine.js      # point d'entrée partagé : .env, défauts, pipeline
 │   ├── index.js       # point d'entrée CLI
 │   ├── retrieve.js    # appariement question ↔ marchés (scoring hybride)
 │   ├── relevance.js   # la décision unique : répondre ou refuser

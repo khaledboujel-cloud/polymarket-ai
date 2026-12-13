@@ -5,29 +5,27 @@
  *   npm run web             → http://127.0.0.1:8787
  *   PORT=9000 npm run web   → autre port
  *
- * Aucune dépendance : node:http sert la page et expose POST /api/ask, qui
- * appelle retrieve() → composeAnswer() → renderBrief(), exactement le pipeline
- * du CLI. Le texte renvoyé est celui du CLI, URLs Polymarket comprises.
+ * node:http sert la page et expose POST /api/ask, qui appelle askQuestion() :
+ * même .env, mêmes défauts et même pipeline que le CLI.
  */
 import { createServer as createHttpServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
 
-import { retrieve } from './retrieve.js';
-import { composeAnswer } from './answer.js';
-import { renderBrief } from './render.js';
+import { askQuestion } from './engine.js';
 
 const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
 const MAX_QUESTION = 500;
 const MAX_BODY = 16_384;
 
-const STATIC = new Map([
-  ['/', { file: 'index.html', type: 'text/html; charset=utf-8' }],
-  ['/index.html', { file: 'index.html', type: 'text/html; charset=utf-8' }],
-  ['/app.css', { file: 'app.css', type: 'text/css; charset=utf-8' }],
-  ['/app.js', { file: 'app.js', type: 'text/javascript; charset=utf-8' }],
-]);
+/** chemin → [fichier, type]. '/' et '/index.html' partagent la même entrée. */
+const STATIC = {
+  '/': ['index.html', 'text/html; charset=utf-8'],
+  '/app.css': ['app.css', 'text/css; charset=utf-8'],
+  '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/sequence.js': ['sequence.js', 'text/javascript; charset=utf-8'],
+};
 
 const SECURITY_HEADERS = {
   'content-security-policy':
@@ -37,47 +35,44 @@ const SECURITY_HEADERS = {
   'referrer-policy': 'no-referrer',
 };
 
-function sendJson(res, status, payload) {
-  const body = JSON.stringify(payload);
+function send(res, status, body, type, cache) {
   res.writeHead(status, {
     ...SECURITY_HEADERS,
-    'content-type': 'application/json; charset=utf-8',
+    'content-type': type,
     'content-length': Buffer.byteLength(body),
-    'cache-control': 'no-store',
+    'cache-control': cache,
   });
   res.end(body);
 }
 
-async function serveStatic(res, entry) {
-  try {
-    const body = await readFile(path.join(PUBLIC_DIR, entry.file));
-    res.writeHead(200, {
-      ...SECURITY_HEADERS,
-      'content-type': entry.type,
-      'content-length': body.length,
-      'cache-control': 'no-cache',
-    });
-    res.end(body);
-  } catch {
-    sendJson(res, 500, { ok: false, error: 'Fichier de l’interface introuvable.' });
-  }
+function sendJson(res, status, payload) {
+  send(res, status, JSON.stringify(payload), 'application/json; charset=utf-8', 'no-store');
 }
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
-    let size = 0;
     const chunks = [];
+    let size = 0;
+    let tooBig = false;
     req.on('data', (chunk) => {
+      // Au-delà de la limite on draine sans stocker : couper la socket
+      // empêcherait le client de lire le 413 qui part juste après.
+      if (tooBig) return;
       size += chunk.length;
       if (size > MAX_BODY) {
-        reject(Object.assign(new Error('Requête trop volumineuse.'), { status: 413 }));
-        req.destroy();
+        tooBig = true;
+        chunks.length = 0;
+        reject(Object.assign(new Error('Requête trop volumineuse : 16 Ko maximum.'), { status: 413 }));
         return;
       }
       chunks.push(chunk);
     });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-    req.on('error', reject);
+    req.on('end', () => {
+      if (!tooBig) resolve(Buffer.concat(chunks).toString('utf8'));
+    });
+    req.on('error', (err) => {
+      if (!tooBig) reject(err);
+    });
   });
 }
 
@@ -86,34 +81,26 @@ async function handleAsk(req, res) {
   try {
     raw = await readBody(req);
   } catch (err) {
-    sendJson(res, err.status || 400, { ok: false, error: err.message });
-    return;
+    return sendJson(res, err.status || 400, { ok: false, error: err.message });
   }
 
-  let payload;
+  let question;
   try {
-    payload = JSON.parse(raw || '{}');
+    question = String(JSON.parse(raw || '{}')?.question ?? '').replace(/\s+/g, ' ').trim();
   } catch {
-    sendJson(res, 400, { ok: false, error: 'Requête invalide : JSON attendu.' });
-    return;
+    return sendJson(res, 400, { ok: false, error: 'Requête invalide : JSON attendu.' });
   }
-
-  const question = String(payload?.question ?? '').replace(/\s+/g, ' ').trim();
-  if (!question) {
-    sendJson(res, 400, { ok: false, error: 'Posez une question.' });
-    return;
-  }
+  if (!question) return sendJson(res, 400, { ok: false, error: 'Posez une question.' });
   if (question.length > MAX_QUESTION) {
-    sendJson(res, 400, { ok: false, error: `Question trop longue (${MAX_QUESTION} caractères maximum).` });
-    return;
+    return sendJson(res, 400, {
+      ok: false,
+      error: `Question trop longue (${MAX_QUESTION} caractères maximum).`,
+    });
   }
 
   try {
-    // Même moteur, mêmes réglages par défaut que le CLI.
-    const result = await retrieve(question, { top: 6, poolPages: 2 });
-    const brief = await composeAnswer(result, { useLlm: true });
-    const text = renderBrief(brief, { color: false });
-    sendJson(res, 200, { ok: true, question: brief.question, kind: brief.kind, text });
+    const { question: asked, kind, text } = await askQuestion(question);
+    sendJson(res, 200, { ok: true, question: asked, kind, text });
   } catch (err) {
     sendJson(res, 502, {
       ok: false,
@@ -128,22 +115,24 @@ async function route(req, res) {
 
   if (url.pathname === '/favicon.ico') {
     res.writeHead(204, SECURITY_HEADERS);
-    res.end();
-    return;
+    return res.end();
   }
 
-  if (req.method === 'GET' && STATIC.has(url.pathname)) {
-    await serveStatic(res, STATIC.get(url.pathname));
-    return;
+  const entry = STATIC[url.pathname === '/index.html' ? '/' : url.pathname];
+  if (req.method === 'GET' && entry) {
+    try {
+      const body = await readFile(path.join(PUBLIC_DIR, entry[0]));
+      return send(res, 200, body, entry[1], 'no-cache');
+    } catch {
+      return sendJson(res, 500, { ok: false, error: 'Fichier de l’interface introuvable.' });
+    }
   }
 
   if (url.pathname === '/api/ask') {
     if (req.method !== 'POST') {
-      sendJson(res, 405, { ok: false, error: 'Méthode non autorisée : utilisez POST.' });
-      return;
+      return sendJson(res, 405, { ok: false, error: 'Méthode non autorisée : utilisez POST.' });
     }
-    await handleAsk(req, res);
-    return;
+    return handleAsk(req, res);
   }
 
   sendJson(res, 404, { ok: false, error: 'Page inconnue.' });
@@ -168,8 +157,7 @@ function start() {
   server.listen(port, host, () => {
     // PORT=0 laisse le système choisir : on affiche le port réellement ouvert.
     const bound = server.address()?.port ?? port;
-    const shown = host === '0.0.0.0' ? 'localhost' : host;
-    console.log(`Polymarket Predict — interface web sur http://${shown}:${bound}`);
+    console.log(`Polymarket Predict — interface web sur http://${host === '0.0.0.0' ? 'localhost' : host}:${bound}`);
   });
 
   const stop = () => server.close(() => process.exit(0));

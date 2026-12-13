@@ -1,61 +1,37 @@
 :root {
   color-scheme: light dark;
-  --bg: #f5f7fa;
-  --surface: #ffffff;
-  --surface-2: #f0f3f8;
-  --ink: #101828;
-  --muted: #5b6472;
-  --border: #e1e6ee;
-  --accent: #2563eb;
-  --accent-ink: #ffffff;
-  --danger: #b42318;
-  --danger-bg: #fff4f2;
-  --danger-border: #f3c6bf;
-  --ok: #067647;
-  --ok-bg: #ecfdf3;
-  --ok-border: #b7ebc9;
-  --answer-bg: #0d1117;
+  --bg: light-dark(#f5f7fa, #0a0e15);
+  --surface: light-dark(#ffffff, #111827);
+  --surface-2: light-dark(#f0f3f8, #162033);
+  --ink: light-dark(#101828, #e6edf7);
+  --muted: light-dark(#5b6472, #98a2b3);
+  --border: light-dark(#e1e6ee, #223047);
+  --accent: light-dark(#2563eb, #7ea6ff);
+  --accent-ink: light-dark(#ffffff, #0a0e15);
+  --danger: light-dark(#b42318, #ffb4a8);
+  --danger-bg: light-dark(#fff4f2, #2a1512);
+  --danger-border: light-dark(#f3c6bf, #5b2a22);
+  --ok: light-dark(#067647, #75e0a7);
+  --ok-bg: light-dark(#ecfdf3, #0d241a);
+  --ok-border: light-dark(#b7ebc9, #1f4d35);
+  --answer-bg: light-dark(#0d1117, #070b11);
   --answer-ink: #dbe4f0;
-  --answer-link: #8ab4ff;
+  --answer-link: light-dark(#8ab4ff, #9cc0ff);
   --shadow: 0 1px 2px rgb(16 24 40 / 6%), 0 12px 32px rgb(16 24 40 / 6%);
   --radius: 16px;
 }
 
+/* Seule valeur non chromatique du thème : light-dark() n'accepte que des couleurs. */
 @media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0a0e15;
-    --surface: #111827;
-    --surface-2: #162033;
-    --ink: #e6edf7;
-    --muted: #98a2b3;
-    --border: #223047;
-    --accent: #7ea6ff;
-    --accent-ink: #0a0e15;
-    --danger: #ffb4a8;
-    --danger-bg: #2a1512;
-    --danger-border: #5b2a22;
-    --ok: #75e0a7;
-    --ok-bg: #0d241a;
-    --ok-border: #1f4d35;
-    --answer-bg: #070b11;
-    --answer-ink: #dbe4f0;
-    --answer-link: #9cc0ff;
-    --shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 18px 48px rgb(0 0 0 / 35%);
-  }
+  :root { --shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 18px 48px rgb(0 0 0 / 35%); }
 }
 
-* {
-  box-sizing: border-box;
-}
+* { box-sizing: border-box; }
 
 /* L'attribut hidden doit gagner contre les display: flex des états. */
-[hidden] {
-  display: none !important;
-}
+[hidden] { display: none !important; }
 
-html {
-  -webkit-text-size-adjust: 100%;
-}
+html { -webkit-text-size-adjust: 100%; }
 
 body {
   margin: 0;
@@ -113,16 +89,8 @@ body {
 
 /* --- formulaire ---------------------------------------------------- */
 
-.ask {
-  display: flex;
-  flex-direction: column;
-  gap: 0.9rem;
-}
-
-.field {
-  display: flex;
-  gap: 0.6rem;
-}
+.ask { display: flex; flex-direction: column; gap: 0.9rem; }
+.field { display: flex; gap: 0.6rem; }
 
 #q {
   flex: 1;
@@ -139,16 +107,8 @@ body {
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 
-#q::placeholder {
-  color: var(--muted);
-  opacity: 0.85;
-}
-
-#q:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent);
-}
+#q::placeholder { color: var(--muted); opacity: 0.85; }
+#q:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent); }
 
 #submit {
   height: 3.35rem;
@@ -163,18 +123,9 @@ body {
   transition: filter 140ms ease, transform 140ms ease;
 }
 
-#submit:hover:not(:disabled) {
-  filter: brightness(1.06);
-}
-
-#submit:active:not(:disabled) {
-  transform: translateY(1px);
-}
-
-#submit:disabled {
-  cursor: progress;
-  opacity: 0.6;
-}
+#submit:hover:not(:disabled) { filter: brightness(1.06); }
+#submit:active:not(:disabled) { transform: translateY(1px); }
+#submit:disabled { cursor: progress; opacity: 0.6; }
 
 #submit:focus-visible,
 .chip:focus-visible {
@@ -191,9 +142,7 @@ body {
   color: var(--muted);
 }
 
-.examples-label {
-  margin-right: 0.15rem;
-}
+.examples-label { margin-right: 0.15rem; }
 
 .chip {
   border: 1px solid var(--border);
@@ -207,10 +156,7 @@ body {
   transition: border-color 140ms ease, background 140ms ease;
 }
 
-.chip:hover {
-  border-color: var(--accent);
-  background: var(--surface-2);
-}
+.chip:hover { border-color: var(--accent); background: var(--surface-2); }
 
 /* --- états --------------------------------------------------------- */
 
@@ -223,22 +169,9 @@ body {
   box-shadow: var(--shadow);
 }
 
-.loading {
-  display: flex;
-  align-items: center;
-  gap: 0.9rem;
-}
-
-.state-text {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.35;
-}
-
-.state-text span {
-  color: var(--muted);
-  font-size: 0.86rem;
-}
+.loading { display: flex; align-items: center; gap: 0.9rem; }
+.state-text { display: flex; flex-direction: column; line-height: 1.35; }
+.state-text span { color: var(--muted); font-size: 0.86rem; }
 
 .spinner {
   width: 1.35rem;
@@ -250,29 +183,11 @@ body {
   animation: spin 0.9s linear infinite;
 }
 
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
+@keyframes spin { to { transform: rotate(360deg); } }
 
-.error {
-  border-color: var(--danger-border);
-  background: var(--danger-bg);
-  color: var(--danger);
-}
-
-.error p {
-  margin: 0.35rem 0 0;
-  color: inherit;
-}
-
-.error pre {
-  margin: 0.6rem 0 0;
-  white-space: pre-wrap;
-  font-size: 0.82rem;
-  color: var(--muted);
-}
+.error { border-color: var(--danger-border); background: var(--danger-bg); color: var(--danger); }
+.error p { margin: 0.35rem 0 0; color: inherit; }
+.error pre { margin: 0.6rem 0 0; white-space: pre-wrap; font-size: 0.82rem; color: var(--muted); }
 
 /* --- réponse ------------------------------------------------------- */
 
@@ -309,17 +224,9 @@ body {
   text-transform: uppercase;
 }
 
-.badge[data-kind="none"] {
-  border-color: var(--danger-border);
-  background: var(--danger-bg);
-  color: var(--danger);
-}
+.badge[data-kind="none"] { border-color: var(--danger-border); background: var(--danger-bg); color: var(--danger); }
 
-.asked {
-  color: var(--muted);
-  font-size: 0.86rem;
-  overflow-wrap: anywhere;
-}
+.asked { color: var(--muted); font-size: 0.86rem; overflow-wrap: anywhere; }
 
 .answer {
   margin: 0;
@@ -340,9 +247,7 @@ body {
   text-underline-offset: 2px;
 }
 
-.answer a:hover {
-  text-decoration: none;
-}
+.answer a:hover { text-decoration: none; }
 
 .note {
   margin: 0;
@@ -353,10 +258,7 @@ body {
   font-size: 0.78rem;
 }
 
-.note code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.95em;
-}
+.note code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.95em; }
 
 /* --- pied ---------------------------------------------------------- */
 
@@ -384,26 +286,12 @@ body {
 }
 
 @media (max-width: 640px) {
-  .page {
-    padding-top: 2.5rem;
-  }
-
-  .field {
-    flex-direction: column;
-  }
-
-  #submit {
-    width: 100%;
-  }
+  .page { padding-top: 2.5rem; }
+  .field { flex-direction: column; }
+  #submit { width: 100%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .spinner {
-    animation-duration: 2.4s;
-  }
-
-  * {
-    scroll-behavior: auto !important;
-    transition: none !important;
-  }
+  .spinner { animation-duration: 2.4s; }
+  * { scroll-behavior: auto !important; transition: none !important; }
 }
