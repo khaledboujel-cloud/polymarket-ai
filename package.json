@@ -1,0 +1,20 @@
+{
+  "name": "polymarket-predict",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Répond à des questions de prédiction à partir des marchés Polymarket en direct (Gamma + CLOB), sans clé API.",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "bin": {
+    "polymarket-predict": "src/index.js"
+  },
+  "scripts": {
+    "ask": "node src/index.js",
+    "web": "node src/server.js",
+    "demo": "node src/index.js \"La Fed va-t-elle baisser les taux en janvier 2027 ?\"",
+    "test": "node --test \"test/*.test.js\"",
+    "test:live": "node --test test/live.test.js"
+  }
+}
