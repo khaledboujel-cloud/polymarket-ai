@@ -25,7 +25,8 @@ function post(base, body, headers = { 'content-type': 'application/json' }) {
 
 test('la page et ses ressources sont servies avec les en-têtes de sûreté', async () => {
   await withServer(async (base) => {
-    const page = await fetch(`${base}/`);
+    // L'outil questions-réponses historique vit désormais sous /demander.
+    const page = await fetch(`${base}/demander`);
     assert.equal(page.status, 200);
     assert.match(page.headers.get('content-type'), /text\/html; charset=utf-8/);
     assert.match(page.headers.get('content-security-policy'), /default-src 'self'/);
@@ -38,11 +39,11 @@ test('la page et ses ressources sont servies avec les en-têtes de sûreté', as
     assert.match(html, /id="result"/);
     assert.match(html, /maxlength="500"/, 'la limite vient de MAX_QUESTION, pas du HTML');
 
-    const css = await fetch(`${base}/app.css`);
+    const css = await fetch(`${base}/demander/app.css`);
     assert.equal(css.status, 200);
     assert.match(css.headers.get('content-type'), /text\/css/);
 
-    const js = await fetch(`${base}/app.js`);
+    const js = await fetch(`${base}/demander/app.js`);
     assert.equal(js.status, 200);
     assert.match(js.headers.get('content-type'), /javascript/);
   });
@@ -57,7 +58,7 @@ test('un corps trop lourd reçoit un 413 lisible et le serveur reste debout', as
     assert.match(body.error, /trop volumineuse/i);
 
     // La connexion n'est pas coupée en douce : la page répond encore.
-    const after = await fetch(`${base}/`);
+    const after = await fetch(`${base}/demander`);
     assert.equal(after.status, 200);
   });
 });

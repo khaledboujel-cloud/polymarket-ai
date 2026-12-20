@@ -3,88 +3,62 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Polymarket Predict — la réponse des marchés</title>
+    <title>Polymarket Predict — L'IA face au marché</title>
     <meta
       name="description"
-      content="Posez une question de prédiction en français : la réponse est lue sur les marchés Polymarket en direct, avec ses sources."
+      content="Pour chaque marché Polymarket suivi, l'IA estime sa propre probabilité à partir d'actualités, puis la compare au prix du marché. Historique public, Brier score, calibration."
     />
+    <meta name="color-scheme" content="light dark" />
     <link rel="stylesheet" href="/app.css" />
   </head>
   <body>
-    <div class="page">
-      <header class="masthead">
-        <p class="brand"><span class="dot" aria-hidden="true"></span>Polymarket Predict</p>
-        <h1>Que va-t-il se passer&nbsp;?</h1>
-        <p class="lede">
-          Posez une question de prédiction en français. La réponse est lue sur les marchés
-          Polymarket en direct — probabilité implicite, marchés cités, limites.
+    <a class="skip-link" href="#app">Aller au contenu</a>
+
+    <header class="site-header">
+      <div class="header-inner">
+        <a class="brand" href="/" aria-label="Polymarket Predict — accueil">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <span>Polymarket Predict</span>
+        </a>
+        <nav class="nav" aria-label="Navigation principale">
+          <a href="/" data-nav="/">Désaccords</a>
+          <a href="/marches" data-nav="/marches">Marchés</a>
+          <a href="/historique" data-nav="/historique">Historique</a>
+          <a href="/alertes" data-nav="/alertes">Alertes</a>
+          <a href="/methodologie" data-nav="/methodologie">Méthode</a>
+        </nav>
+      </div>
+      <div class="risk-banner" role="note">
+        <span class="risk-strong">Ce n'est pas un conseil financier.</span>
+        <span>Outil d'information et de recherche — aucun pari, aucun ordre, aucun lien avec Polymarket.</span>
+      </div>
+    </header>
+
+    <main id="app" class="page" tabindex="-1">
+      <div class="loading-block" role="status">
+        <span class="spinner" aria-hidden="true"></span>
+        <span>Chargement…</span>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <div class="footer-inner">
+        <p>
+          <strong>Polymarket Predict</strong> — estimations IA à titre informatif uniquement. Ce site ne fournit
+          pas de conseil en investissement et ne permet pas de miser.
         </p>
-      </header>
+        <p class="footer-links">
+          <a href="/methodologie">Méthodologie &amp; avertissements</a>
+          <a href="https://polymarket.com/tos" target="_blank" rel="noopener noreferrer">Conditions d'utilisation de Polymarket ↗</a>
+          <a href="https://docs.polymarket.com" target="_blank" rel="noopener noreferrer">API publique Polymarket ↗</a>
+          <a href="/demander">Outil questions-réponses</a>
+        </p>
+      </div>
+    </footer>
 
-      <main>
-        <form id="ask" class="ask" novalidate>
-          <label class="sr-only" for="q">Votre question</label>
-          <div class="field">
-            <input
-              id="q"
-              name="q"
-              type="text"
-              maxlength="__MAX_QUESTION__"
-              placeholder="Ex. Qui sera le président de la France en 2027 ?"
-              autocomplete="off"
-              spellcheck="false"
-              required
-              autofocus
-            />
-            <button type="submit" id="submit">Demander</button>
-          </div>
-          <div class="examples">
-            <span class="examples-label">Exemples&nbsp;:</span>
-            <button type="button" class="chip" data-q="Qui sera le président de la France en 2027 ?">
-              Présidentielle française
-            </button>
-            <button type="button" class="chip" data-q="Bitcoin au-dessus de 100 000 dollars fin 2026 ?">
-              Bitcoin 100 000 $
-            </button>
-            <button type="button" class="chip" data-q="Le prix du pain va-t-il augmenter ?">
-              Question hors sujet
-            </button>
-          </div>
-        </form>
-
-        <section id="loading" class="state loading" hidden aria-live="polite">
-          <span class="spinner" aria-hidden="true"></span>
-          <span class="state-text">
-            <strong>Interrogation de Polymarket…</strong>
-            <span>marchés, prix et règles de résolution</span>
-          </span>
-        </section>
-
-        <section id="error" class="state error" hidden role="alert">
-          <strong>La réponse n’a pas pu être obtenue.</strong>
-          <p id="error-message"></p>
-          <pre id="error-hint" hidden></pre>
-        </section>
-
-        <section id="result" class="result" hidden aria-live="polite">
-          <div class="result-head">
-            <span id="badge" class="badge"></span>
-            <span id="asked" class="asked"></span>
-          </div>
-          <pre id="answer" class="answer"></pre>
-          <p class="note">
-            Sortie identique à celle du CLI
-            (<code>node src/index.js "…"</code>), liens Polymarket compris.
-          </p>
-        </section>
-      </main>
-
-      <footer class="foot">
-        <span>Gamma + CLOB · données publiques · aucune clé requise</span>
-        <span>Un prix de marché n’est pas une prédiction.</span>
-      </footer>
-    </div>
-
+    <noscript>
+      <div class="noscript">Cette application nécessite JavaScript pour afficher les marchés et les graphiques.</div>
+    </noscript>
     <script type="module" src="/app.js"></script>
   </body>
 </html>

@@ -222,28 +222,23 @@ function requestOnce(url, { timeoutMs, ip, method = 'GET', payload = null, heade
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function requestJson(url, { timeoutMs = DEFAULT_TIMEOUT_MS, retries = 1, method = 'GET', payload = null, headers = {} }) {
+async function requestRaw(url, { timeoutMs = DEFAULT_TIMEOUT_MS, retries = 1, method = 'GET', payload = null, headers = {}, accept = 'application/json' }) {
   const target = new URL(url);
   const ip = await resolveHost(target.hostname);
   let lastError = null;
 
   for (let attempt = 0; attempt <= retries; attempt += 1) {
     try {
-      const res = await requestOnce(url, { timeoutMs, ip, method, payload, headers });
+      const res = await requestOnce(url, {
+        timeoutMs,
+        ip,
+        method,
+        payload,
+        headers: { accept, ...headers },
+      });
       const ok = res.status >= 200 && res.status < 300;
 
-      if (ok) {
-        try {
-          return JSON.parse(res.body);
-        } catch {
-          throw new HttpError('Réponse non-JSON reçue', {
-            url,
-            status: res.status,
-            body: res.body.slice(0, 300),
-            hint: 'Page HTML inattendue (proxy, blocage DNS ou panne de l\'API).',
-          });
-        }
-      }
+      if (ok) return { body: res.body, status: res.status, headers: res.headers };
 
       if ((res.status === 429 || res.status >= 500) && attempt < retries) {
         lastError = new HttpError(`HTTP ${res.status}`, { url, status: res.status, body: res.body.slice(0, 300) });
@@ -273,9 +268,35 @@ async function requestJson(url, { timeoutMs = DEFAULT_TIMEOUT_MS, retries = 1, m
   });
 }
 
+async function requestJson(url, options) {
+  const res = await requestRaw(url, options);
+  try {
+    return JSON.parse(res.body);
+  } catch {
+    throw new HttpError('Réponse non-JSON reçue', {
+      url,
+      status: res.status,
+      body: res.body.slice(0, 300),
+      hint: 'Page HTML inattendue (proxy, blocage DNS ou panne de l\'API).',
+    });
+  }
+}
+
 /** GET JSON avec un retry léger sur 429/5xx et sur erreurs réseau. */
-export async function getJson(url, { timeoutMs = DEFAULT_TIMEOUT_MS, retries = 1 } = {}) {
-  return requestJson(url, { timeoutMs, retries, method: 'GET' });
+export async function getJson(url, { timeoutMs = DEFAULT_TIMEOUT_MS, retries = 1, headers = {} } = {}) {
+  return requestJson(url, { timeoutMs, retries, method: 'GET', headers });
+}
+
+/** GET texte brut (flux RSS, XML) avec la même résolution DoH et les mêmes reprises. */
+export async function getText(url, { timeoutMs = DEFAULT_TIMEOUT_MS, retries = 1, headers = {} } = {}) {
+  const res = await requestRaw(url, {
+    timeoutMs,
+    retries,
+    method: 'GET',
+    headers,
+    accept: 'application/rss+xml, application/xml, text/xml, */*',
+  });
+  return res.body;
 }
 
 /** POST JSON (API compatibles OpenAI). */

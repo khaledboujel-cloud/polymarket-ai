@@ -2,3 +2,5 @@
 node_modules/
 *.log
 out.json
+data/
+.freebuff/

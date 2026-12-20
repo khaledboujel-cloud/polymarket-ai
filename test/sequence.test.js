@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { createLatest } from '../public/sequence.js';
+import { createLatest } from '../public/demander/sequence.js';
 
 test('une nouvelle demande annule la précédente et gagne', () => {
   const latest = createLatest();

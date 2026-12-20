@@ -226,7 +226,7 @@ export async function fetchSpread(tokenId) {
 
 export async function fetchPriceHistory(tokenId, { interval = '1w' } = {}) {
   const data = await tryGetJson(
-    `${DATA_API}/v2/prices-history?token_id=${encodeURIComponent(tokenId)}&interval=${interval}`,
+    `${DATA_API}/v2/prices-history?token_id=${encodeURIComponent(tokenId)}&interval=${interval}&fidelity=60`,
   );
   const points = Array.isArray(data?.data)
     ? data.data
@@ -300,4 +300,102 @@ export async function enrichWithLiveData(markets, { limit = 6, history = true, i
     attempted: targets.length,
     failed: settled.filter((result) => result.status === 'rejected').length,
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* CLOB : carnet d'ordres (nouvelle interface)                         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Carnet d'ordres CLOB d'un jeton. Les niveaux sont triés : bids du plus
+ * haut au plus bas, asks du plus bas au plus haut (l'API les renvoie dans
+ * l'ordre inverse pour les asks).
+ */
+export async function fetchBook(tokenId) {
+  if (!tokenId) return null;
+  const data = await tryGetJson(`${CLOB}/book?token_id=${encodeURIComponent(tokenId)}`, {
+    timeoutMs: 12_000,
+  });
+  if (!data || typeof data !== 'object') return null;
+
+  const levels = (list, side) =>
+    (Array.isArray(list) ? list : [])
+      .map((l) => ({ price: num(l?.price), size: num(l?.size) }))
+      .filter((l) => l.price !== null && l.size !== null && l.size > 0)
+      .sort((a, b) => (side === 'bid' ? b.price - a.price : a.price - b.price));
+
+  const bids = levels(data.bids, 'bid');
+  const asks = levels(data.asks, 'ask');
+  const bestBid = bids[0]?.price ?? null;
+  const bestAsk = asks[0]?.price ?? null;
+  const mid = bestBid !== null && bestAsk !== null ? (bestBid + bestAsk) / 2 : null;
+
+  return {
+    bids,
+    asks,
+    bestBid,
+    bestAsk,
+    mid,
+    lastTrade: num(data.last_trade_price),
+    timestamp: num(data.timestamp),
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Gamma : événements par catégorie et résolution                      */
+/* ------------------------------------------------------------------ */
+
+/** Événements ouverts d'un tag Polymarket, triés par volume 24 h. */
+export async function fetchCategoryEvents(tag, { limit = 12 } = {}) {
+  const events = await getJson(
+    `${GAMMA}/events?closed=false&active=true&limit=${limit}&order=volume24hr&ascending=false&tag_slug=${encodeURIComponent(tag)}`,
+    { timeoutMs: 20_000 },
+  );
+  return Array.isArray(events) ? events : [];
+}
+
+/**
+ * Vérifie si un marché est résolu d'après Gamma.
+ * @param {string} marketId identifiant Gamma
+ * @param {number} outcomeIndex position de l'issue suivie (OUI, ou premier nom)
+ * @returns {Promise<null | {closed: boolean, resolved: boolean, outcome?: 0|1,
+ *   outcomeLabel?: string, observedPrice?: number, closedTime?: string|null}>}
+ */
+export async function fetchMarketResolution(marketId, outcomeIndex = 0) {
+  const raw = await tryGetJson(`${GAMMA}/markets/${encodeURIComponent(marketId)}`, {
+    timeoutMs: 15_000,
+  });
+  if (!raw || typeof raw !== 'object') return null;
+  if (raw.closed !== true) return { closed: false, resolved: false };
+
+  const outcomes = arr(raw.outcomes).map(String);
+  const prices = arr(raw.outcomePrices).map((p) => num(p));
+  const idx =
+    Number.isInteger(outcomeIndex) && outcomeIndex >= 0 && outcomeIndex < prices.length
+      ? outcomeIndex
+      : Math.max(0, outcomes.findIndex((o) => o.toLowerCase() === 'yes'));
+  const price = prices[idx];
+  if (price === null || price === undefined) return { closed: true, resolved: false };
+
+  if (price >= 0.99) {
+    return {
+      closed: true,
+      resolved: true,
+      outcome: 1,
+      outcomeLabel: outcomes[idx] ?? 'Yes',
+      observedPrice: price,
+      closedTime: raw.closedTime || null,
+    };
+  }
+  if (price <= 0.01) {
+    return {
+      closed: true,
+      resolved: true,
+      outcome: 0,
+      outcomeLabel: outcomes[idx] ?? 'Yes',
+      observedPrice: price,
+      closedTime: raw.closedTime || null,
+    };
+  }
+  return { closed: true, resolved: false, observedPrice: price };
 }
