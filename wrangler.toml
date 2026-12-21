@@ -1,0 +1,22 @@
+# Local development configuration (wrangler dev). The Sites deployment uses
+# its own manifest (dist/sites-manifest.json) and provisioned D1 database.
+name = "polymarket-ai"
+main = "dist/worker.js"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "polymarket-ai"
+database_id = "00000000-0000-0000-0000-000000000000"
+
+[vars]
+MARKETS_PER_CATEGORY = "2"
+MARKETS_LIMIT = "14"
+HISTORY_REFRESH_MINUTES = "60"
+AI_MAX_PER_CYCLE = "1"

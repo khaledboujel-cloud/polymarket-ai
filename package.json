@@ -3,7 +3,7 @@
   "version": "1.1.0",
   "private": true,
   "type": "module",
-  "description": "Tableau de bord IA vs foule : probabilité estimée par l'IA pour des marchés Polymarket en direct (Gamma + CLOB + Data API), écart, historique public infalsifiable, Brier score, calibration et alertes.",
+  "description": "AI vs crowd dashboard: AI-estimated probability for live Polymarket markets (Gamma + CLOB + Data API), edge, tamper-evident public history, Brier score, calibration and alerts.",
   "engines": {
     "node": ">=20.0.0"
   },
@@ -15,8 +15,13 @@
     "web": "node src/server.js",
     "refresh": "node src/refresh.js --once",
     "refresh:ai": "node src/refresh.js --once --ai",
-    "demo": "node src/index.js \"La Fed va-t-elle baisser les taux en janvier 2027 ?\"",
+    "demo": "node src/index.js \"Will the Fed cut rates in January 2027?\"",
     "test": "node --test \"test/*.test.js\"",
-    "test:live": "node --test test/live.test.js"
+    "test:live": "node --test test/live.test.js",
+    "build:worker": "node scripts/build-worker.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "wrangler": "4.40.0"
   }
 }
