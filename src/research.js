@@ -1,21 +1,21 @@
 /**
- * Recherche web / actualités pour éclairer l'estimation IA.
+ * Web / news research to inform the AI estimate.
  *
- * Fournisseur par défaut : Google Actualités RSS — public, sans clé.
- * Fournisseurs optionnels si une clé est présente : Brave Search (news) ou
- * Webz.io News Search. La recherche ne lève jamais : une panne est renvoyée
- * telle quelle pour que la prédiction puisse la mentionner honnêtement.
+ * Default provider: Google News RSS — public, no key.
+ * Optional providers when a key is present: Brave Search (news) or Webz.io
+ * News Search. Research never throws: a failure is returned as-is so the
+ * prediction can mention it honestly.
  */
 import { newsProvider, researchLimit } from './config.js';
 import { getJson, getText } from './http.js';
 
 const PROVIDER_LABELS = {
-  google: 'Google Actualités',
+  google: 'Google News',
   brave: 'Brave Search',
   webz: 'Webz.io',
 };
 
-/** Requête de recherche dérivée de la question du marché. */
+/** Search query derived from the market question. */
 export function buildResearchQuery(market) {
   let q = String(market?.question || '').replace(/\s+/g, ' ').trim();
   q = q.replace(/^(will|does|do|is|are|who will|which|can|could|would|should)\s+/i, '');
@@ -26,7 +26,7 @@ export function buildResearchQuery(market) {
 
 const NAMED_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
-/** Décode les entités XML/HTML courantes (y compris numériques). */
+/** Decode common XML/HTML entities (including numeric ones). */
 export function decodeXmlEntities(text) {
   return String(text || '').replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, entity) => {
     const lower = entity.toLowerCase();
@@ -68,7 +68,7 @@ function isoDate(raw) {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
-/** Parse un flux RSS Google Actualités en sources normalisées. */
+/** Parse a Google News RSS feed into normalized sources. */
 export function parseGoogleNewsRss(xml, limit = 6) {
   const blocks = String(xml || '').match(/<item(?:\s[^>]*)?>[\s\S]*?<\/item>/gi) || [];
   const seen = new Set();
@@ -99,21 +99,21 @@ export function parseGoogleNewsRss(xml, limit = 6) {
   return out;
 }
 
-/** Choisit le fournisseur effectif selon la configuration et les clés présentes. */
+/** Pick the effective provider from configuration and available keys. */
 export function resolveResearchProvider(env = process.env) {
   const requested = newsProvider();
   if (requested === 'brave') {
     return env.BRAVE_SEARCH_API_KEY
       ? { id: 'brave', label: PROVIDER_LABELS.brave }
-      : { id: 'brave', label: PROVIDER_LABELS.brave, error: 'BRAVE_SEARCH_API_KEY manquante.' };
+      : { id: 'brave', label: PROVIDER_LABELS.brave, error: 'BRAVE_SEARCH_API_KEY missing.' };
   }
   if (requested === 'webz') {
     return env.WEBZ_API_TOKEN
       ? { id: 'webz', label: PROVIDER_LABELS.webz }
-      : { id: 'webz', label: PROVIDER_LABELS.webz, error: 'WEBZ_API_TOKEN manquant.' };
+      : { id: 'webz', label: PROVIDER_LABELS.webz, error: 'WEBZ_API_TOKEN missing.' };
   }
   if (requested === 'google') return { id: 'google', label: PROVIDER_LABELS.google };
-  // auto : la première clé disponible, sinon Google Actualités (sans clé).
+  // auto: first available key, otherwise Google News (no key).
   if (env.WEBZ_API_TOKEN) return { id: 'webz', label: PROVIDER_LABELS.webz };
   if (env.BRAVE_SEARCH_API_KEY) return { id: 'brave', label: PROVIDER_LABELS.brave };
   return { id: 'google', label: PROVIDER_LABELS.google };
@@ -166,7 +166,7 @@ async function fetchWebz(query, limit, token, deps) {
 }
 
 /**
- * Recherche des actualités pour un marché.
+ * Research news for a market.
  * @returns {Promise<{ok: boolean, provider: string, providerLabel: string, query: string,
  *   sources: Array<{title: string, url: string, source: string|null, publishedAt: string|null}>,
  *   error?: string, fetchedAt: string}>}
@@ -191,6 +191,6 @@ export async function researchMarket(market, { limit = researchLimit(), deps = {
     else sources = await fetchGoogleNews(query, limit, api);
     return { ...base, ok: true, sources };
   } catch (err) {
-    return { ...base, ok: false, sources: [], error: err?.message || 'recherche indisponible' };
+    return { ...base, ok: false, sources: [], error: err?.message || 'search unavailable' };
   }
 }

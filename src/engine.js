@@ -1,20 +1,29 @@
 /**
- * LE point d'entrée du moteur — un seul, appelé par le CLI et par l'interface web.
+ * THE engine entry point — a single one, called by the CLI and the web UI.
  *
- * Il possède ce qui ne doit jamais diverger entre les deux :
- *   - la lecture de .env (clé LLM, DNS, délais) AVANT les imports réseau ;
- *   - les réglages par défaut (top, pool, modèle) ;
- *   - l'enchaînement retrieve() → composeAnswer() → renderBrief().
+ * It owns everything that must never diverge between the two:
+ *   - reading .env (LLM key, DNS, timeouts) BEFORE the network imports;
+ *   - default settings (top, pool, model);
+ *   - the retrieve() → composeAnswer() → renderBrief() chain.
  *
- * Les deux entrées appelaient auparavant le pipeline chacune de leur côté :
- * le web ignorait .env et répondait « aucun modèle configuré » là où le CLI
- * ajoutait une analyse. Un seul propriétaire supprime cette classe de dérive.
+ * Both entry points used to call the pipeline on their own: the web ignored
+ * .env and answered "no model configured" where the CLI added analysis.
+ * A single owner removes this whole class of drift.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-/** Charge un fichier .env sans dépendance. Les variables déjà définies gagnent. */
-export function loadDotEnv(file = fileURLToPath(new URL('../.env', import.meta.url))) {
+function defaultEnvFile() {
+  try {
+    return fileURLToPath(new URL('../.env', import.meta.url));
+  } catch {
+    // Runtime without a file:// module URL (Cloudflare Workers): no .env file.
+    return '.env';
+  }
+}
+
+/** Load a .env file without dependencies. Already-defined variables win. */
+export function loadDotEnv(file = defaultEnvFile()) {
   if (!existsSync(file)) return false;
   for (const raw of readFileSync(file, 'utf8').split(/\r?\n/)) {
     const line = raw.trim();
@@ -31,14 +40,14 @@ export function loadDotEnv(file = fileURLToPath(new URL('../.env', import.meta.u
   return true;
 }
 
-// Avant les imports réseau : http.js lit son délai à l'import, llm.js sa clé à l'appel.
+// Before network imports: http.js reads its timeout at import time, llm.js its key at call time.
 loadDotEnv();
 const { retrieve } = await import('./retrieve.js');
 const { composeAnswer } = await import('./answer.js');
 const { renderBrief } = await import('./render.js');
 const { disableLlm } = await import('./llm.js');
 
-/** Défauts uniques du produit — le CLI et le web n'en ont plus. */
+/** Single product defaults — the CLI and the web no longer own any. */
 export const DEFAULTS = Object.freeze({ top: 6, poolPages: 2, useLlm: true });
 
 const LIMITS = { top: [1, 15], poolPages: [1, 6] };
@@ -69,8 +78,8 @@ export async function askQuestion(question, options = {}) {
   const { log = () => {}, color = false, deps } = options;
   const run = deps || { retrieve, composeAnswer, renderBrief };
 
-  // L'interrupteur reste global (le rerank de retrieval l'interroge) : le poser
-  // ici garantit qu'aucun appelant ne peut l'oublier.
+  // The switch is global (retrieval's rerank checks it): setting it here
+  // guarantees no caller can forget it.
   disableLlm(!useLlm);
 
   const result = await run.retrieve(question, { top, poolPages, log });

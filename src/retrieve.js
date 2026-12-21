@@ -1,18 +1,18 @@
 /**
- * ÉTAPE 2/3 — Trouver les marchés pertinents.
+ * STEP 2/3 — Find relevant markets.
  *
- * Le problème : une question en langage naturel ("La Fed va-t-elle baisser
- * les taux en janvier ?") ne contient presque aucun mot d'un titre de marché
- * anglais ("Fed Decision in January?"). Une recherche par mots-clés exacts
- * échoue. On combine donc quatre signaux :
+ * The problem: a natural-language question ("Will the Fed cut rates in
+ * January?") shares almost no words with an English market title ("Fed
+ * Decision in January?"). Exact keyword search fails. We therefore combine
+ * four signals:
  *
- *   1. concepts bilingues  → "baisser les taux" devient le concept rate_cut
- *   2. BM25 + IDF          → pondère les termes rares et discriminants
- *   3. trigrammes          → tolère les variantes morphologiques/typos
- *   4. contraintes d'entités (nombres, années) → évite les faux positifs
+ *   1. concept dictionary   → "lower rates" becomes the rate_cut concept
+ *   2. BM25 + IDF           → weights rare, discriminative terms
+ *   3. trigrams             → tolerates morphological variants/typos
+ *   4. entity constraints (numbers, years) → avoids false positives
  *
- * Et, si un LLM est configuré, un reranking sémantique final qui choisit
- * les marchés qui répondent VRAIMENT à la question.
+ * And, when an LLM is configured, a final semantic reranking that picks the
+ * markets that REALLY answer the question.
  */
 import {
   enrichWithLiveData,
@@ -33,12 +33,12 @@ import { dice, extractNumbers, fold, numberAgreement, tokenize, trigrams } from 
 import { chat, extractJson, isLlmEnabled } from './llm.js';
 import { POLICY, decideRelevance } from './relevance.js';
 
-/** Construit 1 à 3 requêtes de recherche à partir de la question. */
+/** Build 1 to 3 search queries from the question. */
 export function buildSearchQueries(question) {
   const queries = [question.trim()];
   const concepts = [...matchConcepts(question)];
 
-  // Reformulation anglaise : concepts + nombres/années de la question.
+  // Canonical English reformulation: concepts + numbers/years from the question.
   const numbers = [...extractNumbers(question)].filter((n) => n.length >= 4);
   const english = concepts.map(canonicalTerm);
   if (english.length) {
@@ -46,7 +46,7 @@ export function buildSearchQueries(question) {
     if (!queries.some((q) => fold(q) === fold(reformulated))) queries.push(reformulated);
   }
 
-  // Requête resserrée : termes les plus porteurs (concepts + entités).
+  // Compact query: the most meaningful terms (concepts + entities).
   const compact = [...new Set([...tokenize(question).filter((t) => t.length > 3), ...numbers])]
     .slice(0, 8)
     .join(' ');
@@ -65,18 +65,18 @@ function tagsForQuestion(question) {
 }
 
 /**
- * Score hybride de chaque marché par rapport à la question.
- * Exporté pour être testable sans réseau.
+ * Hybrid score for each market against the question.
+ * Exported so it can be tested without network.
  *
  * @param {string} question
- * @param {object[]} markets marchés normalisés
- * @returns {object[]} les mêmes marchés, triés, enrichis de `match`
+ * @param {object[]} markets normalized markets
+ * @returns {object[]} the same markets, sorted, enriched with `match`
  */
 export function scoreCandidates(question, markets) {
-  // Requête sémantique : les concepts reconnus remplacent leurs formulations,
-  // et seuls les tokens NON couverts par un concept sont comparés littéralement.
-  // C'est ce qui évite de pénaliser « baisser les taux » (couvert par rate_cut)
-  // tout en pénalisant « capitale » ou « pain » (aucun concept, aucun marché).
+  // Semantic query: recognized concepts replace their phrasings, and only
+  // tokens NOT covered by a concept are compared literally. This avoids
+  // penalizing "lower rates" (covered by rate_cut) while penalizing
+  // "capital" or "bread" (no concept, no market).
   const intent = analyzeQuery(question);
   const qTerms = [
     ...new Set([...[...intent.concepts].map(conceptToken), ...intent.residualTokens]),
@@ -87,14 +87,14 @@ export function scoreCandidates(question, markets) {
   if (!qTerms.length && !qNumbers.size) {
     return markets.map((market) => ({
       ...market,
-      match: { score: 0, coverage: 0, trigram: 0, numbers: 0, reasons: ['question sans terme exploitable'] },
+      match: { score: 0, coverage: 0, trigram: 0, numbers: 0, reasons: ['question has no usable term'] },
     }));
   }
 
   const docs = markets.map((market) => {
     const titleText = `${market.question} ${market.eventTitle || ''}`;
     const tagText = (market.tags || []).join(' ');
-    // Le titre compte double : c'est le signal le plus fiable.
+    // The title counts twice: it is the most reliable signal.
     const tokens = [
       ...tokenize(market.question),
       ...tokenize(market.question),
@@ -113,7 +113,7 @@ export function scoreCandidates(question, markets) {
     };
   });
 
-  // --- IDF sur le corpus de candidats ---
+  // --- IDF over the candidate corpus ---
   const df = new Map();
   for (const doc of docs) {
     for (const term of new Set(doc.terms)) df.set(term, (df.get(term) || 0) + 1);
@@ -145,7 +145,7 @@ export function scoreCandidates(question, markets) {
   const bm25Max = Math.max(...bm25, 1e-9);
 
   const scored = docs.map((doc, i) => {
-    // Recouvrement du SUJET (concepts + tokens hors concept), pondéré par l'IDF.
+    // TOPIC coverage (concepts + non-concept tokens), IDF-weighted.
     let covered = 0;
     const matched = [];
     for (const [term, weight] of idfOfQuery) {
@@ -156,10 +156,10 @@ export function scoreCandidates(question, markets) {
     }
     const coverage = covered / idfTotal;
 
-    // Similarité de surface (variantes, fautes de frappe).
+    // Surface similarity (variants, typos).
     const trigramScore = dice(qTrigrams, doc.trigrams);
 
-    // Cohérence des entités chiffrées (année, seuil de prix…).
+    // Numeric entity agreement (year, price threshold…).
     const numbers = numberAgreement(qNumbers, doc.numberSet);
     const hasNumbers = qNumbers.size > 0;
     const distinctiveNumberMissing = hasNumbers && numbers.ratio === 0;
@@ -167,16 +167,16 @@ export function scoreCandidates(question, markets) {
 
     let score = hasNumbers
       ? 0.45 * coverage + 0.22 * trigramScore + 0.15 * bm25Rel + 0.18 * numbers.ratio
-      : 0.55 * coverage + 0.30 * trigramScore + 0.15 * bm25Rel;
+      : 0.55 * coverage + 0.3 * trigramScore + 0.15 * bm25Rel;
 
     if (distinctiveNumberMissing) score *= 0.35;
     if (coverage < 0.15) score *= 0.5;
 
     const reasons = [];
-    if (matched.length) reasons.push(`termes: ${matched.slice(0, 6).join(', ')}`);
-    if (trigramScore > 0.25) reasons.push(`surface ${(trigramScore * 100).toFixed(0)} %`);
-    if (hasNumbers && numbers.ratio === 1) reasons.push('chiffres concordants');
-    if (distinctiveNumberMissing) reasons.push('chiffre clé absent');
+    if (matched.length) reasons.push(`terms: ${matched.slice(0, 6).join(', ')}`);
+    if (trigramScore > 0.25) reasons.push(`surface ${(trigramScore * 100).toFixed(0)}%`);
+    if (hasNumbers && numbers.ratio === 1) reasons.push('numbers match');
+    if (distinctiveNumberMissing) reasons.push('key number missing');
 
     return {
       ...doc.market,
@@ -197,10 +197,9 @@ export function scoreCandidates(question, markets) {
 }
 
 /**
- * Détecte un événement « champ de candidats » : plusieurs marchés qui se
- * partagent un total de probabilités proche de 100 % (ex. « qui sera le
- * prochain président ? » avec un marché par candidat).
- * Dans ce cas la réponse n'est pas une probabilité binaire mais un classement.
+ * Detect a "candidate field" event: several markets sharing a probability sum
+ * close to 100% (e.g. "who will be the next president?" with one market per
+ * candidate). In that case the answer is not a binary probability but a ranking.
  */
 export function detectField(primary, markets) {
   if (!primary?.eventSlug) return null;
@@ -228,9 +227,9 @@ export function detectField(primary, markets) {
 }
 
 /**
- * Choisit l'événement « champ » le plus pertinent, et non celui du marché
- * le plus liquide. Un événement n'est candidat que s'il est un vrai champ
- * (≥ 3 issues, somme ≈ 100 %, titre « qui/winner/next… »).
+ * Pick the most relevant "field" event, not the one with the most liquid
+ * market. An event is a candidate only if it is a real field (≥ 3 outcomes,
+ * sum ≈ 100%, title "who/winner/next…").
  */
 export function pickFieldEvent(scored) {
   const groups = new Map();
@@ -244,9 +243,9 @@ export function pickFieldEvent(scored) {
   for (const group of groups.values()) {
     const field = detectField(group[0], group);
     if (!field) continue;
-    // Le marché qui « ancre » l'événement : le plus pertinent pour la question,
-    // jamais le plus liquide. C'est lui, et non le top-1 global, qui devra
-    // passer la porte de pertinence quand ce champ sera affiché.
+    // The market that "anchors" the event: the most relevant to the question,
+    // never the most liquid. It is this one, not the global top-1, that must
+    // pass the relevance gate when this field is displayed.
     const anchor = group.reduce((a, b) =>
       (b.match?.score ?? 0) > (a.match?.score ?? 0) ? b : a,
     );
@@ -257,8 +256,8 @@ export function pickFieldEvent(scored) {
 }
 
 /**
- * Décision unique : quel est le meilleur marché, quel champ l'ancre, et
- * Polymarket a-t-il réellement un marché sur ce sujet ?
+ * Single decision: what is the best market, which field anchors it, and
+ * does Polymarket actually have a market on this topic?
  */
 export function selectFromRanked(ranked) {
   const best = ranked[0] || null;
@@ -268,11 +267,10 @@ export function selectFromRanked(ranked) {
       ? candidateField
       : null;
 
-  // Une seule décision, sur le marché qui sera réellement montré. Un champ ne
-  // peut pas se qualifier sur la couverture d'un top-1 appartenant à un autre
-  // événement : c'est exactement ce qui faisait répondre « Le Pen 43 % » à une
-  // question sur le prix du pain. Et s'il ne passe pas la porte, il ne bloque
-  // pas le marché binaire qui, lui, la passe.
+  // A single decision, on the market that will actually be shown. A field cannot
+  // qualify on the coverage of a top-1 belonging to another event: that is
+  // exactly what made "Le Pen 43%" answer a bread price question. And if it does
+  // not pass the gate, it does not block the binary market that does pass it.
   const fieldDecision = competitiveField
     ? decideRelevance(competitiveField.anchor, competitiveField)
     : null;
@@ -282,8 +280,8 @@ export function selectFromRanked(ranked) {
 }
 
 /**
- * Version sans réseau, utilisée par les tests de régression :
- * question + corpus de marchés → sélection + décision.
+ * Network-free version used by regression tests: question + market corpus →
+ * selection + decision.
  */
 export function evaluateMarkets(question, markets) {
   const ranked = scoreCandidates(question, markets);
@@ -291,8 +289,8 @@ export function evaluateMarkets(question, markets) {
 }
 
 /**
- * Reranking sémantique par LLM : "ce marché répond-il vraiment à la question ?"
- * Silencieusement ignoré si aucun LLM n'est configuré ou si l'appel échoue.
+ * Semantic LLM reranking: "does this market really answer the question?"
+ * Silently skipped if no LLM is configured or if the call fails.
  */
 export async function llmRerank(question, candidates, { log = () => {} } = {}) {
   if (!isLlmEnabled() || candidates.length < 3) return null;
@@ -302,21 +300,21 @@ export async function llmRerank(question, candidates, { log = () => {} } = {}) {
     .map((m, i) => {
       const end = m.endDate ? m.endDate.slice(0, 10) : '?';
       const price = m.yesPrice === null ? '?' : `${Math.round(m.yesPrice * 100)}%`;
-      return `${i + 1}. ${m.question} — événement: ${m.eventTitle || 'n/a'} — échéance ${end} — OUI ${price}`;
+      return `${i + 1}. ${m.question} — event: ${m.eventTitle || 'n/a'} — end date ${end} — YES ${price}`;
     })
     .join('\n');
 
   const system =
-    'Tu es un moteur de rappel pour un outil de prévision. Tu reçois une question et une liste de marchés ' +
-    'de prédiction. Tu identifies UNIQUEMENT les marchés qui répondent réellement à la question posée ' +
-    '(même sujet, même horizon, même entité). Tu ignores le bruit : matchs sportifs sans rapport, ' +
-    'marchés sur une autre année, autre pays, autre entreprise. Tu réponds en JSON strict.';
+    'You are a retrieval engine for a forecasting tool. You receive a question and a list of prediction ' +
+    'markets. You identify ONLY the markets that really answer the question (same topic, same horizon, ' +
+    'same entity). You ignore noise: unrelated sports matches, markets on another year, another country, ' +
+    'another company. You answer in strict JSON.';
 
   const user =
-    `QUESTION: ${question}\n\nMARCHÉS:\n${list}\n\n` +
-    'Renvoie {"matches":[{"n":<numéro>,"score":<0-100>,"why":"<justification en 8 mots>"}]}. ' +
-    'Classe du plus pertinent au moins pertinent. Maximum 8 entrées. Si aucun marché ne correspond, ' +
-    'renvoie {"matches":[]}. Aucun texte hors JSON.';
+    `QUESTION: ${question}\n\nMARKETS:\n${list}\n\n` +
+    'Return {"matches":[{"n":<number>,"score":<0-100>,"why":"<8-word justification>"}]}. ' +
+    'Sort from most relevant to least relevant. Maximum 8 entries. If no market matches, ' +
+    'return {"matches":[]}. No text outside JSON.';
 
   try {
     const raw = await chat({ system, user, temperature: 0, maxTokens: 700 });
@@ -342,7 +340,7 @@ export async function llmRerank(question, candidates, { log = () => {} } = {}) {
       });
     }
     if (!reranked.length) return [];
-    // Conserve les candidats non cités par le LLM, derrière, pour ne rien perdre.
+    // Keep candidates not cited by the LLM behind, so nothing is lost.
     const cited = new Set(reranked.map((m) => m.id));
     const rest = candidates.filter((m) => !cited.has(m.id)).map((m) => ({
       ...m,
@@ -350,7 +348,7 @@ export async function llmRerank(question, candidates, { log = () => {} } = {}) {
     }));
     return [...reranked, ...rest];
   } catch (err) {
-    log(`rerank LLM ignoré : ${err.message}`);
+    log(`LLM rerank skipped: ${err.message}`);
     return null;
   }
 }
@@ -363,8 +361,8 @@ function dedupeMarkets(markets) {
       byId.set(market.id, market);
       continue;
     }
-    // Fusionne les métadonnées manquantes (un même marché arrive parfois
-    // via la recherche et via le pool, avec des champs différents).
+    // Merge missing metadata (the same market sometimes arrives via search and
+    // via the pool, with different fields).
     byId.set(market.id, {
       ...existing,
       ...Object.fromEntries(Object.entries(market).filter(([, v]) => v !== null && v !== undefined && v !== '')),
@@ -380,8 +378,8 @@ function dedupeMarkets(markets) {
 }
 
 /**
- * Complète un champ de candidats avec TOUS les marchés de l'événement
- * (le pool classique n'en ramène qu'une partie) et recalcule la somme.
+ * Complete a candidate field with ALL markets of the event (the regular pool
+ * only brings some of them) and recompute the sum.
  */
 async function expandField(field, question, now, log) {
   try {
@@ -404,13 +402,13 @@ async function expandField(field, question, now, log) {
       runnerUp: priced[1] || null,
     };
   } catch (err) {
-    log(`complétion de l'événement ignorée : ${err.message}`);
+    log(`event expansion skipped: ${err.message}`);
     return field;
   }
 }
 
 /**
- * Pipeline complet de récupération.
+ * Full retrieval pipeline.
  * @returns {Promise<{markets: object[], stats: object}>}
  */
 export async function retrieve(question, options = {}) {
@@ -426,30 +424,30 @@ export async function retrieve(question, options = {}) {
   const searchQueries = buildSearchQueries(question);
   const tagHints = tagsForQuestion(question);
 
-  log(`requêtes de recherche : ${searchQueries.map((q) => `"${q}"`).join(' | ')}`);
-  if (tagHints.length) log(`catégories pressenties : ${tagHints.join(', ')}`);
+  log(`search queries: ${searchQueries.map((q) => `"${q}"`).join(' | ')}`);
+  if (tagHints.length) log(`likely categories: ${tagHints.join(', ')}`);
 
-  // On garde la première erreur réseau : si tout échoue, c'est elle qui
-  // explique pourquoi (DNS filtré, certificat, panne…).
+  // Keep the first network error: if everything fails, it explains why
+  // (filtered DNS, certificate, outage…).
   let firstError = null;
   const capture = (err, context) => {
     firstError = firstError || err;
-    log(`${context} en échec : ${err.message}`);
+    log(`${context} failed: ${err.message}`);
     return [];
   };
 
   const [searchResults, pool, ...tagPools] = await Promise.all([
     Promise.all(
       searchQueries.map((query) =>
-        searchEvents(query, { limit: 8 }).catch((err) => capture(err, `recherche "${query}"`)),
+        searchEvents(query, { limit: 8 }).catch((err) => capture(err, `search "${query}"`)),
       ),
     ),
     fetchMarketPool({ pages: poolPages })
       .catch((err) => {
-        capture(err, 'pool de marchés');
+        capture(err, 'market pool');
         return { markets: [] };
       }),
-    ...tagHints.map((tag) => fetchTagPool(tag).catch((err) => capture(err, `catégorie ${tag}`))),
+    ...tagHints.map((tag) => fetchTagPool(tag).catch((err) => capture(err, `category ${tag}`))),
   ]);
 
   const fromSearch = searchResults.flatMap((events) => events.flatMap((e) => e.markets));
@@ -462,8 +460,8 @@ export async function retrieve(question, options = {}) {
   if (!usable.length) {
     const err = new Error(
       firstError
-        ? `Impossible de récupérer les marchés Polymarket : ${firstError.message}`
-        : 'Aucun marché Polymarket exploitable trouvé pour cette question.',
+        ? `Unable to fetch Polymarket markets: ${firstError.message}`
+        : 'No usable Polymarket market found for this question.',
     );
     err.code = 'NO_MARKETS';
     err.hint = firstError?.hint || null;
@@ -472,29 +470,29 @@ export async function retrieve(question, options = {}) {
 
   let ranked = scoreCandidates(question, usable);
   if (!ranked.length) {
-    // Aucun terme commun : on garde les marchés les plus liquides, notés 0,
-    // uniquement pour que la décision puisse les rejeter explicitement.
+    // No common term: keep the most liquid markets, scored 0, only so the
+    // decision can explicitly reject them.
     ranked = [...usable]
       .sort((a, b) => (b.liquidity || 0) - (a.liquidity || 0))
       .map((market) => ({
         ...market,
-        match: { score: 0, coverage: 0, trigram: 0, numbers: 0, reasons: ['aucun terme commun'] },
+        match: { score: 0, coverage: 0, trigram: 0, numbers: 0, reasons: ['no common term'] },
       }));
   }
 
   let selection = selectFromRanked(ranked);
   log(
-    `candidats : ${raw.length} bruts, ${usable.length} exploitables · ` +
-      `meilleur ${selection.decision.score}/100, ` +
-      `couverture du sujet ${(selection.decision.coverage * 100).toFixed(0)} %`,
+    `candidates: ${raw.length} raw, ${usable.length} usable · ` +
+      `best ${selection.decision.score}/100, ` +
+      `topic coverage ${(selection.decision.coverage * 100).toFixed(0)}%`,
   );
 
-  // Le rerank LLM ne sert à rien sur une question hors sujet : on ne l'appelle
-  // que si la décision lexicale est déjà positive.
+  // LLM rerank is useless on an off-topic question: call it only if the lexical
+  // decision is already positive.
   if (rerank && selection.decision.relevant) {
     const semantic = await llmRerank(question, ranked, { log });
     if (semantic) {
-      log(`rerank sémantique : ${semantic.length} marchés retenus par le modèle`);
+      log(`semantic rerank: ${semantic.length} markets kept by the model`);
       ranked = semantic;
       selection = selectFromRanked(ranked);
     }
@@ -506,7 +504,7 @@ export async function retrieve(question, options = {}) {
     searched: intent.searched,
     considered: usable.length,
   };
-  log(`décision de pertinence : ${relevance.relevant ? 'répondre' : 'refuser'} (${relevance.reason})`);
+  log(`relevance decision: ${relevance.relevant ? 'answer' : 'refuse'} (${relevance.reason})`);
 
   const baseStats = {
     elapsedMs: Date.now() - started,
@@ -518,7 +516,7 @@ export async function retrieve(question, options = {}) {
     llmRerank: ranked.some((m) => m.match?.rerankWhy !== undefined),
   };
 
-  // Refus explicite : aucun marché n'est présenté comme une preuve.
+  // Explicit refusal: no market is presented as evidence.
   if (!relevance.relevant) {
     return {
       query: question,
@@ -542,8 +540,8 @@ export async function retrieve(question, options = {}) {
   if (field) field = await expandField(field, question, now, log);
   const limit = Math.max(top, 1);
 
-  // En mode « champ de candidats », on affiche uniquement le classement de
-  // l'événement : mélanger des marchés annexes rendrait la réponse ambiguë.
+  // In "candidate field" mode, show only the event ranking: mixing in unrelated
+  // markets would make the answer ambiguous.
   const selected = field ? field.markets.slice(0, limit) : ranked.slice(0, limit);
 
   let liveQuotes = null;
@@ -551,8 +549,8 @@ export async function retrieve(question, options = {}) {
     liveQuotes = await enrichWithLiveData(selected, { limit: Math.min(selected.length, 10), history: true });
     if (liveQuotes.failed) {
       log(
-        `prix temps réel indisponibles pour ${liveQuotes.failed}/${liveQuotes.attempted} marchés — ` +
-          'repli sur les prix Gamma',
+        `live prices unavailable for ${liveQuotes.failed}/${liveQuotes.attempted} markets — ` +
+          'falling back to Gamma prices',
       );
     }
   }
@@ -565,7 +563,7 @@ export async function retrieve(question, options = {}) {
     field: field
       ? {
           ...field,
-          // Le classement affiché reflète les prix rafraîchis par le CLOB.
+          // The displayed ranking reflects prices refreshed by CLOB.
           markets: field.markets
             .filter((m) => selected.some((s) => s.id === m.id))
             .sort((a, b) => (b.yesPrice ?? 0) - (a.yesPrice ?? 0)),

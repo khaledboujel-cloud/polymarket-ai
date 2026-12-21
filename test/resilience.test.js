@@ -1,12 +1,12 @@
 /**
- * Régression des trois défauts trouvés par l'audit :
- *   1. --no-llm doit couper TOUS les appels modèle (rerank compris) ;
- *   2. une panne CLOB doit dégrader vers les prix Gamma, pas faire échouer la réponse ;
- *   3. --top 1 ne doit pas inventer d'avance en comparant le leader à zéro.
+ * Regression for the three defects found by the audit:
+ *   1. --no-llm must cut ALL model calls (rerank included);
+ *   2. a CLOB outage must degrade to Gamma prices, not fail the answer;
+ *   3. --top 1 must not invent a lead by comparing the leader to zero.
  *
- * Aucun accès Internet : l'endpoint modèle est un port local fermé, et l'hôte
- * CLOB est résolu vers 127.0.0.1 (connexion refusée). Les tests restent rapides
- * et déterministes.
+ * No Internet access: the model endpoint is a closed local port, and the
+ * CLOB host resolves to 127.0.0.1 (connection refused). Tests stay fast and
+ * deterministic.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -37,7 +37,7 @@ function market(overrides = {}) {
     resolutionSource: 'https://example.com/source',
     rules: 'Long resolution text.',
     rulesSnippet: 'Resolves YES if X happens before the deadline.',
-    match: { score: 80, reasons: ['termes: x'] },
+    match: { score: 80, reasons: ['terms: x'] },
     quote: null,
     history: null,
     ...overrides,
@@ -54,7 +54,7 @@ function fieldResult(entries) {
     }),
   );
   return {
-    query: 'Qui sera le président de la France en 2027 ?',
+    query: 'Who will be the president of France in 2027?',
     relevance: { relevant: true, reason: 'ok', score: 89, coverage: 1, eventSlug: 'next-french-presidential-election' },
     liveQuotes: { attempted: candidates.length, failed: 0 },
     markets: candidates,
@@ -80,36 +80,36 @@ const candidates = [
 ];
 
 /* ------------------------------------------------------------------ */
-/* 1. --no-llm coupe le rerank et la synthèse                          */
+/* 1. --no-llm cuts rerank and synthesis                               */
 /* ------------------------------------------------------------------ */
 
-test('--no-llm : aucun appel modèle, même avec une clé et un endpoint', async () => {
-  process.env.LLM_API_KEY = 'fake-cle-de-test';
+test('--no-llm: no model call, even with a key and an endpoint', async () => {
+  process.env.LLM_API_KEY = 'fake-test-key';
   process.env.LLM_BASE_URL = 'http://127.0.0.1:9/v1';
 
   try {
-    // Sans le drapeau, l'appel part (et échoue) : c'est le témoin que le test
-    // mesure bien le réseau, pas un retour silencieux pour une autre raison.
+    // Without the flag, the call goes out (and fails): this is the control
+    // proving the test measures the network, not a silent return for another reason.
     disableLlm(false);
     const enabledLogs = [];
-    await llmRerank('Qui sera le président de la France en 2027 ?', candidates, {
+    await llmRerank('Who will be the president of France in 2027?', candidates, {
       log: (message) => enabledLogs.push(message),
     });
-    assert.equal(enabledLogs.length, 1, 'sans --no-llm, le rerank doit tenter l’appel');
+    assert.equal(enabledLogs.length, 1, 'without --no-llm, rerank must attempt the call');
 
-    // Avec le drapeau : zéro tentative, zéro log, retour immédiat.
+    // With the flag: zero attempts, zero logs, immediate return.
     disableLlm(true);
     assert.equal(isLlmEnabled(), false);
     const logs = [];
     const started = Date.now();
-    const reranked = await llmRerank('Qui sera le président de la France en 2027 ?', candidates, {
+    const reranked = await llmRerank('Who will be the president of France in 2027?', candidates, {
       log: (message) => logs.push(message),
     });
     assert.equal(reranked, null);
     assert.deepEqual(logs, []);
-    assert.ok(Date.now() - started < 500, 'aucune connexion ne doit être tentée');
+    assert.ok(Date.now() - started < 500, 'no connection must be attempted');
 
-    // La synthèse est coupée par le même interrupteur, même si useLlm est vrai.
+    // Synthesis is cut by the same switch, even if useLlm is true.
     const brief = await composeAnswer(fieldResult(candidates), { useLlm: true, log: (m) => logs.push(m) });
     assert.equal(brief.mode, 'deterministic');
     assert.equal(brief.analysis, null);
@@ -122,10 +122,10 @@ test('--no-llm : aucun appel modèle, même avec une clé et un endpoint', async
 });
 
 /* ------------------------------------------------------------------ */
-/* 2. panne CLOB : dégradation, pas abandon                            */
+/* 2. CLOB outage: degrade, don't give up                              */
 /* ------------------------------------------------------------------ */
 
-test('une panne CLOB ne lève pas : les prix Gamma restent la réponse', async () => {
+test('a CLOB outage does not throw: Gamma prices remain the answer', async () => {
   process.env.POLYMARKET_RESOLVE = 'clob.polymarket.com=127.0.0.1';
   try {
     const target = market({ tokenIds: ['1'], yesPrice: 0.43, quote: null });
@@ -135,14 +135,14 @@ test('une panne CLOB ne lève pas : les prix Gamma restent la réponse', async (
     assert.equal(outcome.failed, 1);
     assert.equal(outcome.attempted, 1);
     assert.equal(outcome.markets.length, 1);
-    assert.equal(target.yesPrice, 0.43, 'le prix Gamma est conservé');
-    assert.ok(!target.quote, 'aucun prix CLOB inventé');
+    assert.equal(target.yesPrice, 0.43, 'the Gamma price is kept');
+    assert.ok(!target.quote, 'no invented CLOB price');
   } finally {
     delete process.env.POLYMARKET_RESOLVE;
   }
 });
 
-test('la réponse dégradée le dit, au lieu de faire croire au temps réel', () => {
+test('the degraded answer says so instead of pretending prices are real-time', () => {
   const full = buildBrief(
     {
       query: 'X ?',
@@ -152,8 +152,8 @@ test('la réponse dégradée le dit, au lieu de faire croire au temps réel', ()
     },
     { llmEnabled: false },
   );
-  assert.ok(full.caveats.some((c) => /CLOB indisponibles/.test(c)));
-  assert.match(renderBrief(full, { color: false }), /CLOB indisponibles/);
+  assert.ok(full.caveats.some((c) => /Live CLOB prices unavailable/.test(c)));
+  assert.match(renderBrief(full, { color: false }), /Live CLOB prices unavailable/);
 
   const partial = buildBrief(
     {
@@ -164,7 +164,7 @@ test('la réponse dégradée le dit, au lieu de faire croire au temps réel', ()
     },
     { llmEnabled: false },
   );
-  assert.ok(partial.caveats.some((c) => /incomplets \(1\/3 marchés\)/.test(c)));
+  assert.ok(partial.caveats.some((c) => /Live CLOB prices incomplete \(1\/3 markets\)/.test(c)));
 
   const healthy = buildBrief(
     {
@@ -179,24 +179,24 @@ test('la réponse dégradée le dit, au lieu de faire croire au temps réel', ()
 });
 
 /* ------------------------------------------------------------------ */
-/* 3. --top 1 : pas d'avance mesurée contre zéro                       */
+/* 3. --top 1: no lead measured against zero                           */
 /* ------------------------------------------------------------------ */
 
-test('un classement à une seule issue ne revendique aucune avance', () => {
+test('a single-outcome ranking claims no lead', () => {
   const single = buildBrief(fieldResult([candidates[0]]), { llmEnabled: false });
   assert.equal(single.kind, 'field');
-  assert.doesNotMatch(single.headline, /Favori net|Avantage net|Course serrée/);
-  assert.match(single.headline, /^Le marché place Marine Le Pen en tête, à 43 %\.$/);
-  assert.doesNotMatch(single.conclusion, /points d'avance/);
-  assert.ok(!single.facts.some((f) => /trois premiers/.test(f)));
+  assert.doesNotMatch(single.headline, /Clear favorite|Clear edge|Tight race/);
+  assert.match(single.headline, /^The market puts Marine Le Pen in the lead at 43%\.$/);
+  assert.doesNotMatch(single.conclusion, /points ahead/);
+  assert.ok(!single.facts.some((f) => /top three/.test(f)));
 
   const output = renderBrief(single, { color: false });
-  assert.doesNotMatch(output, /Favori net/);
+  assert.doesNotMatch(output, /Clear favorite/);
 });
 
-test('avec deux issues, l’avance reste mesurée sur le second', () => {
+test('with two outcomes, the lead is still measured against the runner-up', () => {
   const two = buildBrief(fieldResult([candidates[0], candidates[1]]), { llmEnabled: false });
-  assert.match(two.headline, /devant David Lisnard/);
-  assert.match(two.headline, /Avantage net/);
-  assert.match(two.conclusion, /points d'avance sur David Lisnard/);
+  assert.match(two.headline, /ahead of David Lisnard/);
+  assert.match(two.headline, /Clear edge/);
+  assert.match(two.conclusion, /points ahead of David Lisnard/);
 });

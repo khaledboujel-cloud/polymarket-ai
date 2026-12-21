@@ -1,10 +1,10 @@
 /**
- * Client Polymarket : tout ce qui touche au réseau et à la normalisation
- * des données brutes. Aucune clé API n'est nécessaire.
+ * Polymarket client: everything related to network access and normalization
+ * of raw data. No API key is required.
  *
- *  - Gamma  (gamma-api.polymarket.com) : catalogue, recherche, règles de résolution
- *  - CLOB   (clob.polymarket.com)      : prix temps réel (midpoint, spread)
- *  - Data   (data-api.polymarket.com)  : historique de prix
+ *  - Gamma  (gamma-api.polymarket.com) : catalogue, search, resolution rules
+ *  - CLOB   (clob.polymarket.com)      : real-time prices (midpoint, spread)
+ *  - Data   (data-api.polymarket.com)  : price history
  */
 import { getJson, tryGetJson } from './http.js';
 
@@ -12,10 +12,10 @@ export const GAMMA = 'https://gamma-api.polymarket.com';
 export const CLOB = 'https://clob.polymarket.com';
 export const DATA_API = 'https://data-api.polymarket.com';
 
-const PAGE_SIZE = 100; // plafond imposé par l'API Gamma
+const PAGE_SIZE = 100; // cap imposed by the Gamma API
 
 /* ------------------------------------------------------------------ */
-/* Helpers de normalisation                                            */
+/* Normalization helpers                                               */
 /* ------------------------------------------------------------------ */
 
 function num(value) {
@@ -24,7 +24,7 @@ function num(value) {
   return Number.isFinite(n) ? n : null;
 }
 
-/** Gamma renvoie parfois des tableaux sérialisés en JSON string. */
+/** Gamma sometimes returns arrays serialized as JSON strings. */
 function arr(value) {
   if (Array.isArray(value)) return value;
   if (typeof value !== 'string') return [];
@@ -54,9 +54,9 @@ function eventUrl(slug) {
 }
 
 /**
- * Transforme un marché brut Gamma en objet normalisé utilisé partout
- * dans l'application. `parentEvent` sert quand le marché vient d'une
- * réponse "event" (recherche) et n'embarque pas son contexte.
+ * Turn a raw Gamma market into the normalized object used throughout the
+ * application. `parentEvent` is used when the market comes from an "event"
+ * response (search) and does not embed its own context.
  */
 export function normalizeMarket(raw, parentEvent = null) {
   if (!raw || !raw.question) return null;
@@ -66,8 +66,8 @@ export function normalizeMarket(raw, parentEvent = null) {
   const prices = arr(raw.outcomePrices).map((p) => num(p));
   const tokenIds = arr(raw.clobTokenIds).map(String);
 
-  // Un marché binaire est presque toujours ["Yes","No"], mais certains
-  // marchés multi-issues utilisent ["Team A","Team B"] : on garde l'index.
+  // A binary market is almost always ["Yes","No"], but some multi-outcome
+  // markets use ["Team A","Team B"]: we keep the index.
   const yesIndex = Math.max(0, outcomes.findIndex((o) => String(o).toLowerCase() === 'yes'));
   const yesPrice = prices[yesIndex] ?? prices[0] ?? null;
   const noPrice = prices[yesIndex === 0 ? 1 : 0] ?? (yesPrice !== null ? 1 - yesPrice : null);
@@ -114,7 +114,7 @@ export function normalizeMarket(raw, parentEvent = null) {
   };
 }
 
-/** Filtre un marché normalisé : ouvert, daté dans le futur, avec un prix. */
+/** Filter a normalized market: open, dated in the future, with a price. */
 export function isUsableMarket(market, now = Date.now()) {
   if (!market || market.closed || !market.active) return false;
   if (market.yesPrice === null || !Number.isFinite(market.yesPrice)) return false;
@@ -126,12 +126,12 @@ export function isUsableMarket(market, now = Date.now()) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Gamma : recherche et catalogue                                      */
+/* Gamma: search and catalogue                                         */
 /* ------------------------------------------------------------------ */
 
 /**
- * Recherche plein texte côté Polymarket. Renvoie des événements avec
- * leurs marchés imbriqués (utilisé comme source "ciblée").
+ * Polymarket full-text search. Returns events with their embedded markets
+ * (used as a "targeted" source).
  */
 export async function searchEvents(query, { limit = 8 } = {}) {
   const url = `${GAMMA}/public-search?q=${encodeURIComponent(query)}&limit_per_type=${limit}&events_status=active`;
@@ -149,9 +149,9 @@ export async function searchEvents(query, { limit = 8 } = {}) {
 }
 
 /**
- * Pool large de marchés liquides, ordonnés par volume 24 h.
- * C'est ce qui permet de retrouver un marché dont le titre ne contient
- * pas les mots exacts de la question.
+ * Large pool of liquid markets, ordered by 24h volume.
+ * This is what makes it possible to find a market whose title does not contain
+ * the exact words of the question.
  */
 export async function fetchMarketPool({ pages = 2, pageSize = PAGE_SIZE, order = 'volume24hr' } = {}) {
   const requests = [];
@@ -180,9 +180,9 @@ export async function fetchMarketPool({ pages = 2, pageSize = PAGE_SIZE, order =
 }
 
 /**
- * Récupère un événement complet (tous ses marchés) par son slug.
- * Utilisé pour compléter un « champ de candidats » : les pools classiques
- * ne ramènent que les marchés les plus liquides.
+ * Fetch a complete event (all its markets) by slug.
+ * Used to complete a "candidate field": regular pools only return the most
+ * liquid markets.
  */
 export async function fetchEventBySlug(slug) {
   const data = await tryGetJson(`${GAMMA}/events?slug=${encodeURIComponent(slug)}`);
@@ -194,7 +194,7 @@ export async function fetchEventBySlug(slug) {
   };
 }
 
-/** Pool ciblé sur une catégorie (tag Polymarket), ex. "crypto", "economy". */
+/** Category-targeted pool (Polymarket tag), e.g. "crypto", "economy". */
 export async function fetchTagPool(tag, { limit = 40 } = {}) {
   const data = await tryGetJson(
     `${GAMMA}/events?closed=false&active=true&limit=${limit}&order=volume24hr&ascending=false&tag_slug=${encodeURIComponent(tag)}`,
@@ -211,7 +211,7 @@ export async function fetchTagPool(tag, { limit = 40 } = {}) {
 }
 
 /* ------------------------------------------------------------------ */
-/* CLOB : prix temps réel                                              */
+/* CLOB: real-time prices                                              */
 /* ------------------------------------------------------------------ */
 
 export async function fetchMidpoint(tokenId) {
@@ -257,13 +257,12 @@ export async function fetchPriceHistory(tokenId, { interval = '1w' } = {}) {
 }
 
 /**
- * Enrichit les marchés avec les données CLOB les plus fraîches
- * (midpoint + spread) et un historique court.
- * Limité aux premiers marchés pour rester rapide.
+ * Enrich markets with the freshest CLOB data (midpoint + spread) and a short
+ * history. Limited to the first markets to stay fast.
  *
- * Une panne secondaire (CLOB ou data-api) ne doit jamais annuler la réponse :
- * les prix Gamma déjà en main restent utilisables. Chaque marché est donc
- * isolé, et le nombre d'échecs est remonté pour que la réponse le dise.
+ * A secondary outage (CLOB or data-api) must never cancel the answer: Gamma
+ * prices already in hand remain usable. Each market is therefore isolated,
+ * and the number of failures is reported so the answer can say so.
  */
 export async function enrichWithLiveData(markets, { limit = 6, history = true, interval = '1w' } = {}) {
   const targets = markets.slice(0, limit);
@@ -285,7 +284,7 @@ export async function enrichWithLiveData(markets, { limit = 6, history = true, i
           source: 'clob',
           fetchedAt: new Date().toISOString(),
         };
-        // Le midpoint CLOB est la meilleure estimation instantanée.
+        // CLOB midpoint is the best instantaneous estimate.
         market.lastTrade = market.lastTrade ?? market.yesPrice;
         market.yesPrice = mid;
         market.noPrice = Number.isFinite(mid) ? Number((1 - mid).toFixed(4)) : market.noPrice;
@@ -303,13 +302,12 @@ export async function enrichWithLiveData(markets, { limit = 6, history = true, i
 }
 
 /* ------------------------------------------------------------------ */
-/* CLOB : carnet d'ordres (nouvelle interface)                         */
+/* CLOB: order book (new interface)                                    */
 /* ------------------------------------------------------------------ */
 
 /**
- * Carnet d'ordres CLOB d'un jeton. Les niveaux sont triés : bids du plus
- * haut au plus bas, asks du plus bas au plus haut (l'API les renvoie dans
- * l'ordre inverse pour les asks).
+ * CLOB order book for a token. Levels are sorted: bids from highest to lowest,
+ * asks from lowest to highest (the API returns asks in reverse order).
  */
 export async function fetchBook(tokenId) {
   if (!tokenId) return null;
@@ -342,10 +340,10 @@ export async function fetchBook(tokenId) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Gamma : événements par catégorie et résolution                      */
+/* Gamma: events by category and resolution                            */
 /* ------------------------------------------------------------------ */
 
-/** Événements ouverts d'un tag Polymarket, triés par volume 24 h. */
+/** Open events for a Polymarket tag, sorted by 24h volume. */
 export async function fetchCategoryEvents(tag, { limit = 12 } = {}) {
   const events = await getJson(
     `${GAMMA}/events?closed=false&active=true&limit=${limit}&order=volume24hr&ascending=false&tag_slug=${encodeURIComponent(tag)}`,
@@ -355,9 +353,9 @@ export async function fetchCategoryEvents(tag, { limit = 12 } = {}) {
 }
 
 /**
- * Vérifie si un marché est résolu d'après Gamma.
- * @param {string} marketId identifiant Gamma
- * @param {number} outcomeIndex position de l'issue suivie (OUI, ou premier nom)
+ * Check whether a market is resolved according to Gamma.
+ * @param {string} marketId Gamma identifier
+ * @param {number} outcomeIndex position of the tracked outcome (YES, or first name)
  * @returns {Promise<null | {closed: boolean, resolved: boolean, outcome?: 0|1,
  *   outcomeLabel?: string, observedPrice?: number, closedTime?: string|null}>}
  */

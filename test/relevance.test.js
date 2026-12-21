@@ -1,11 +1,11 @@
 /**
- * Régression de la porte de pertinence — la promesse centrale de l'outil :
- * ne trancher que si Polymarket cote réellement le sujet posé.
+ * Regression for the relevance gate — the tool's core promise: only decide
+ * when Polymarket really lists the topic asked.
  *
- * Le corpus reproduit les marchés que l'audit avait trouvés en ligne : un champ
- * « France 2027 » très liquide, un champ « US 2028 » et sa primaire démocrate,
- * plus les marchés qui répondaient à tort aux questions hors sujet
- * (rugby France Elite, température mondiale, séisme de Los Angeles, NBA, etc.).
+ * The corpus reproduces the markets the audit found online: a very liquid
+ * "France 2027" field, a "US 2028" field and its Democratic primary, plus the
+ * markets that wrongly answered off-topic questions (France Elite rugby,
+ * global temperature, Los Angeles earthquake, NBA, etc.).
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -97,8 +97,8 @@ const democraticNominee = (name, price) =>
     eventTitle: 'Democratic Presidential Nominee 2028',
     eventSlug: 'democratic-presidential-nominee-2028',
     tags: ['Democratic Primary', 'Politics'],
-    // Volontairement PLUS liquide que le champ de l'élection générale :
-    // l'ancien code ancrait le champ sur le plus liquide, pas sur le meilleur sujet.
+    // Deliberately MORE liquid than the general election field: the old code
+    // anchored the field on the most liquid one, not on the best topic.
     liquidity: 950_000,
   });
 
@@ -179,7 +179,7 @@ const CORPUS = [
   ballonDor('Erling Haaland', 0.22),
   ballonDor('Vinicius Junior', 0.15),
 
-  // Les marchés qui répondaient à tort aux questions hors sujet de l'audit.
+  // The markets that wrongly answered the audit's off-topic questions.
   market({
     question: 'Will Stade Rochelais La Rochelle win the 2026-27 France Elite 2 championship?',
     tags: ['France', 'Sports'],
@@ -224,7 +224,7 @@ const CORPUS = [
   }),
 ];
 
-/** Sélection + brief, sans réseau. */
+/** Selection + brief, without network. */
 function analyze(question) {
   const result = evaluateMarkets(question, CORPUS);
   const markets = result.field ? result.field.markets : result.best ? [result.best] : [];
@@ -236,54 +236,54 @@ function analyze(question) {
 }
 
 /**
- * Le tableau hors sujet de l'audit : chacune de ces questions recevait une
- * réponse citée et assurée (« Le prix du pain » → Marine Le Pen 43 %).
+ * The audit's off-topic table: each of these questions used to receive a
+ * confident cited answer ("the price of bread" → Marine Le Pen 43%).
  */
 const OFF_TOPIC = [
-  'Quelle est la capitale de la France ?',
-  'Quel temps fera-t-il à Paris demain ?',
-  'Combien de séismes de magnitude 6 en janvier 2027 ?',
-  'Que va-t-il se passer en 2027 ?',
-  'Est-ce que mon chat va guérir ?',
-  'Qui va gagner le match de foot de samedi ?',
-  'Le prix du pain va-t-il augmenter ?',
-  'Est-ce que je vais réussir mon examen ?',
-  'Qui sera le prochain pape ?',
+  'What is the capital of France?',
+  'What will the weather in Paris be tomorrow?',
+  'How many magnitude 6 earthquakes in January 2027?',
+  'What will happen in 2027?',
+  'Will my cat recover?',
+  "Who will win Saturday's football match?",
+  'Will the price of bread go up?',
+  'Will I pass my exam?',
+  'Who will be the next pope?',
 ];
 
 for (const question of OFF_TOPIC) {
-  test(`refus honnête : ${question}`, () => {
+  test(`honest refusal: ${question}`, () => {
     const { decision, brief } = analyze(question);
-    assert.equal(decision.relevant, false, `« ${question} » ne doit pas être tranchée`);
+    assert.equal(decision.relevant, false, `"${question}" must not be decided`);
     assert.equal(brief.kind, 'none');
-    assert.equal(brief.sources.length, 0, 'un refus ne cite aucun marché');
+    assert.equal(brief.sources.length, 0, 'a refusal cites no market');
     assert.equal(brief.primary, null);
-    assert.match(brief.headline, /ne cote pas de marché/);
+    assert.match(brief.headline, /does not list a market/);
   });
 }
 
-test('le prix du pain ne se répond plus avec Marine Le Pen', () => {
-  const { decision, best, brief } = analyze('Le prix du pain va-t-il augmenter ?');
+test('the price of bread is no longer answered with Marine Le Pen', () => {
+  const { decision, best, brief } = analyze('Will the price of bread go up?');
   assert.equal(decision.relevant, false);
   assert.doesNotMatch(brief.conclusion, /Le Pen/);
   assert.doesNotMatch(JSON.stringify(brief.sources), /Le Pen/);
-  assert.ok(!/Le Pen/.test(best?.question ?? ''), 'le top-1 lexical ne doit même pas être le champ français');
+  assert.ok(!/Le Pen/.test(best?.question ?? ''), 'the lexical top-1 must not even be the French field');
 });
 
-test('le champ 2028 est l’élection générale, pas la primaire démocrate (pourtant plus liquide)', () => {
-  const result = analyze('Qui sera le prochain président des États-Unis en 2028 ?');
+test('the 2028 field is the general election, not the Democratic primary (though more liquid)', () => {
+  const result = analyze('Who will be the next president of the United States in 2028?');
   assert.equal(result.decision.relevant, true);
   assert.equal(result.decision.eventSlug, 'presidential-election-winner-2028');
   assert.equal(result.field?.eventSlug, 'presidential-election-winner-2028');
   assert.equal(result.brief.kind, 'field');
   assert.match(result.brief.field?.title ?? '', /2028/);
-  assert.ok(result.brief.sources.length >= 3, 'le classement complet est cité');
+  assert.ok(result.brief.sources.length >= 3, 'the full ranking is cited');
   assert.ok(result.brief.sources.every((s) => s.url.includes('polymarket.com')));
 });
 
-test('les deux formulations de la présidentielle US 2028 donnent la même réponse', () => {
-  const first = analyze('Qui sera le prochain président des États-Unis en 2028 ?');
-  const second = analyze('Qui va gagner la présidentielle américaine de 2028 ?');
+test('both phrasings of the 2028 US presidential election give the same answer', () => {
+  const first = analyze('Who will be the next president of the United States in 2028?');
+  const second = analyze('Who will win the 2028 US presidential election?');
 
   assert.equal(first.decision.relevant, true);
   assert.equal(second.decision.relevant, true);
@@ -296,50 +296,50 @@ test('les deux formulations de la présidentielle US 2028 donnent la même répo
   );
 });
 
-test('le champ français reste correct (pas de bascule vers le basket)', () => {
-  const result = analyze('Qui sera le président de la France en 2027 ?');
+test('the French field stays correct (no switch to basketball)', () => {
+  const result = analyze('Who will be the president of France in 2027?');
   assert.equal(result.decision.relevant, true);
   assert.equal(result.decision.eventSlug, 'next-french-presidential-election');
   assert.match(result.brief.headline, /Le Pen/);
 });
 
-test('le prédicat compte : « Bitcoin va monter » ne se répond pas avec Satoshi', () => {
-  const { decision, markets } = analyze('Est-ce que Bitcoin va monter ?');
+test('the predicate matters: "Bitcoin will rise" is not answered with Satoshi', () => {
+  const { decision, markets } = analyze('Will Bitcoin rise?');
   assert.equal(decision.relevant, true);
   assert.equal(markets[0].id, BITCOIN_PRICE.id);
   assert.notEqual(markets[0].id, SATOSHI_MOVE.id);
 });
 
-test('une question de niveau chiffré retrouve le marché de niveau', () => {
-  const { decision, markets } = analyze('Bitcoin au-dessus de 100 000 dollars fin 2026 ?');
+test('a numeric level question finds the level market', () => {
+  const { decision, markets } = analyze('Will Bitcoin be above 100 000 dollars by the end of 2026?');
   assert.equal(decision.relevant, true);
   assert.equal(markets[0].id, BITCOIN_PRICE.id);
 });
 
-test('les possessifs ne cassent plus les concepts : « baisser ses taux »', () => {
-  const ecb = analyze('La BCE va-t-elle baisser ses taux ?');
+test('possessives no longer break concepts: "cut its rates"', () => {
+  const ecb = analyze('Will the ECB cut its rates?');
   assert.equal(ecb.decision.relevant, true);
   assert.equal(ecb.markets[0].id, ECB_CUT.id);
 
-  const fed = analyze('La Fed va-t-elle baisser les taux en janvier 2027 ?');
+  const fed = analyze('Will the Fed cut rates in January 2027?');
   assert.equal(fed.decision.relevant, true);
   assert.equal(fed.markets[0].id, FED_JANUARY.id);
 });
 
-test('les sujets réellement cotés restent tranchés', () => {
-  assert.equal(analyze('Qui va gagner la Ligue des champions 2027 ?').decision.eventSlug, 'ucl-2027');
-  assert.equal(analyze("Qui va gagner le Ballon d'or 2027 ?").decision.eventSlug, 'ballon-dor-2027');
-  assert.equal(analyze('Est-ce que Le Pen sera candidate en 2027 ?').decision.relevant, true);
+test('genuinely listed topics are still decided', () => {
+  assert.equal(analyze('Who will win the 2027 Champions League?').decision.eventSlug, 'ucl-2027');
+  assert.equal(analyze("Who will win the 2027 Ballon d'Or?").decision.eventSlug, 'ballon-dor-2027');
+  assert.equal(analyze('Will Le Pen be a candidate in 2027?').decision.relevant, true);
   assert.equal(
-    analyze("L'Ukraine et la Russie vont-elles faire la paix en 2027 ?").markets[0].id,
+    analyze('Will Ukraine and Russia make peace in 2027?').markets[0].id,
     PEACE_DEAL.id,
   );
 });
 
-test('un événement ne se qualifie pas sur la couverture d’un autre', () => {
-  const result = analyze('Qui sera le prochain président des États-Unis en 2028 ?');
+test('an event does not qualify on another event\'s coverage', () => {
+  const result = analyze('Who will be the next president of the United States in 2028?');
   const anchor = result.field?.anchor;
-  assert.ok(anchor, 'le champ expose son marché d’ancrage');
+  assert.ok(anchor, 'the field exposes its anchor market');
   assert.equal(anchor.eventSlug, result.field.eventSlug);
   assert.ok((anchor.match?.coverage ?? 0) >= 0.55);
 });

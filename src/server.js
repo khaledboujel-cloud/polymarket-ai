@@ -1,21 +1,26 @@
 #!/usr/bin/env node
 /**
- * Serveur web local du tableau de bord « IA vs foule ».
+ * Local web server for the “AI vs crowd” dashboard.
  *
  *   npm run web             → http://127.0.0.1:8787
- *   PORT=9000 npm run web   → autre port
+ *   PORT=9000 npm run web   → another port
  *
- * Les pages lisent uniquement le cache et le registre via une API en lecture
- * seule : aucune requête HTTP ne déclenche d'appel IA ni ne modifie le
- * registre. Le rafraîchissement est planifié (scheduler.js / npm run refresh).
- * L'outil de questions-réponses historique reste disponible sur /demander.
+ * Pages read the cache and the ledger through a read-only API. The chat
+ * (/api/chat), the legacy history tool (/api/ask) and the on-demand AI
+ * estimate (/api/ai/estimate) call the AI when asked; the estimate runs the
+ * regular refresh pipeline in the background and appends to the ledger
+ * through the same chained writer as the scheduler. Market refresh is
+ * scheduled (scheduler.js / npm run refresh). The legacy question-answering
+ * tool stays at /ask.
  */
+import { randomUUID } from 'node:crypto';
 import { createServer as createHttpServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
 
 import { askQuestion } from './engine.js';
+import { ChatInputError, answerChat, normalizeChatMessages } from './chat.js';
 import {
   alertCooldownHours,
   alertEdgePoints,
@@ -28,7 +33,7 @@ import { llmPublicInfo } from './forecast.js';
 import { ledgerFile, readLedger } from './ledger.js';
 import { evaluatePredictions, scorePredictions } from './scoring.js';
 import { alertsFile, readAlerts } from './alerts.js';
-import { readMarketsCache, readStatus } from './refresh.js';
+import { readMarketsCache, readStatus, runRefresh } from './refresh.js';
 import { startScheduler } from './scheduler.js';
 
 const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
@@ -40,12 +45,12 @@ const ROOT_STATIC = {
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
 };
 
-const DEMANDER_STATIC = {
-  '/demander': ['demander/index.html', 'text/html; charset=utf-8', true],
-  '/demander/': ['demander/index.html', 'text/html; charset=utf-8', true],
-  '/demander/app.css': ['demander/app.css', 'text/css; charset=utf-8', false],
-  '/demander/app.js': ['demander/app.js', 'text/javascript; charset=utf-8', false],
-  '/demander/sequence.js': ['demander/sequence.js', 'text/javascript; charset=utf-8', false],
+const ASK_STATIC = {
+  '/ask': ['ask/index.html', 'text/html; charset=utf-8', true],
+  '/ask/': ['ask/index.html', 'text/html; charset=utf-8', true],
+  '/ask/app.css': ['ask/app.css', 'text/css; charset=utf-8', false],
+  '/ask/app.js': ['ask/app.js', 'text/javascript; charset=utf-8', false],
+  '/ask/sequence.js': ['ask/sequence.js', 'text/javascript; charset=utf-8', false],
 };
 
 const SECURITY_HEADERS = {
@@ -76,15 +81,15 @@ function readBody(req) {
     let size = 0;
     let tooBig = false;
     req.on('data', (chunk) => {
-      // Au-delà de la limite on draine sans stocker : couper la socket
-      // empêcherait le client de lire le 413 qui part juste après.
+      // Past the limit we drain without storing: closing the socket would
+      // prevent the client from reading the 413 that is sent right after.
       if (tooBig) return;
       size += chunk.length;
       if (size > MAX_BODY) {
         tooBig = true;
         chunks.length = 0;
-        const limit = `${MAX_BODY / 1024} Ko`;
-        reject(Object.assign(new Error(`Requête trop volumineuse : ${limit} maximum.`), { status: 413 }));
+        const limit = `${MAX_BODY / 1024} KB`;
+        reject(Object.assign(new Error(`Request too large: ${limit} maximum.`), { status: 413 }));
         return;
       }
       chunks.push(chunk);
@@ -99,7 +104,7 @@ function readBody(req) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Vues publiques (jamais de secret)                                   */
+/* Public views (never expose secrets)                                 */
 /* ------------------------------------------------------------------ */
 
 function round6(value) {
@@ -207,11 +212,27 @@ function loadState(dir) {
   return { cache, ledger, status, alerts };
 }
 
+/** Public view of the in-memory on-demand AI estimate job (never secrets). */
+function publicAiJob(job) {
+  if (!job) return null;
+  return {
+    id: job.id,
+    slug: job.slug,
+    status: job.status,
+    startedAt: job.startedAt,
+    finishedAt: job.finishedAt,
+    estimated: job.estimated,
+    error: job.error || null,
+    hint: job.hint || null,
+    message: job.message || null,
+  };
+}
+
 /* ------------------------------------------------------------------ */
-/* API lecture seule                                                   */
+/* Read-only API                                                       */
 /* ------------------------------------------------------------------ */
 
-async function handleStatus(req, res, dir) {
+async function handleStatus(req, res, dir, context = {}) {
   const { cache, ledger, status, alerts } = loadState(dir);
   const llm = publicLlm(status);
   sendJson(res, 200, {
@@ -221,7 +242,7 @@ async function handleStatus(req, res, dir) {
     aiConfigured: llm.configured,
     aiNotice: llm.configured
       ? null
-      : 'Estimation IA non configurée : renseignez LLM_API_KEY (et éventuellement LLM_BASE_URL / LLM_MODEL) dans .env, puis relancez le serveur.',
+      : 'AI estimation not configured: set LLM_API_KEY (and optionally LLM_BASE_URL / LLM_MODEL) in .env, then restart the server.',
     lastRefreshAt: cache?.updatedAt || status?.lastRefreshAt || null,
     lastAttemptAt: status?.lastAttemptAt || null,
     nextRefreshAt: status?.nextRefreshAt || null,
@@ -230,6 +251,7 @@ async function handleStatus(req, res, dir) {
     alertsCount: alerts.length,
     lastRefreshMs: status?.lastRefreshMs ?? null,
     lastRun: status?.lastRun || null,
+    aiJob: publicAiJob(context?.state?.aiJob || null),
     settings: publicSettings(),
     ledger: {
       valid: ledger.integrity.valid,
@@ -263,13 +285,13 @@ async function handleMarkets(req, res, dir, url) {
     counts.set(id, (counts.get(id) || 0) + 1);
   }
 
-  const category = (url.searchParams.get('category') || 'tous').toLowerCase();
+  const category = (url.searchParams.get('category') || 'all').toLowerCase();
   const q = (url.searchParams.get('q') || '').trim().toLowerCase();
 
   let markets = cache.markets.map((m) =>
     marketView(m, latestMap.get(String(m.id)) || null, counts.get(String(m.id)) || 0),
   );
-  if (category && category !== 'tous') markets = markets.filter((m) => m.category?.slug === category);
+  if (category && category !== 'all') markets = markets.filter((m) => m.category?.slug === category);
   if (q) {
     markets = markets.filter(
       (m) =>
@@ -300,7 +322,7 @@ async function handleMarketDetail(req, res, dir, slugOrId) {
       .filter((p) => p.marketSlug === key || String(p.marketId) === key)
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
     if (related.length === 0) {
-      return sendJson(res, 404, { ok: false, error: 'Marché inconnu.' });
+      return sendJson(res, 404, { ok: false, error: 'Unknown market.' });
     }
     const last = related[0];
     fromLedgerOnly = true;
@@ -425,7 +447,56 @@ async function handleAlerts(req, res, dir) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Outil historique : questions-réponses                               */
+/* AI chat: questions about the Polymarket data                        */
+/* ------------------------------------------------------------------ */
+
+async function handleChat(req, res, dir) {
+  let raw;
+  try {
+    raw = await readBody(req);
+  } catch (err) {
+    return sendJson(res, err.status || 400, { ok: false, error: err.message });
+  }
+
+  let payload;
+  try {
+    payload = JSON.parse(raw || '{}');
+  } catch {
+    return sendJson(res, 400, { ok: false, error: 'Invalid request: JSON expected.' });
+  }
+
+  const messages =
+    payload?.messages ??
+    (typeof payload?.question === 'string' ? [{ role: 'user', content: payload.question }] : null);
+  let normalized;
+  try {
+    normalized = normalizeChatMessages(messages);
+  } catch (err) {
+    if (err instanceof ChatInputError) return sendJson(res, 400, { ok: false, error: err.message });
+    throw err;
+  }
+
+  try {
+    const result = await answerChat({ messages: normalized, dir });
+    sendJson(res, 200, { ok: true, ...result });
+  } catch (err) {
+    if (err?.code === 'LLM_NOT_CONFIGURED' || err?.name === 'LlmNotConfiguredError') {
+      return sendJson(res, 503, {
+        ok: false,
+        error:
+          'AI not configured: set LLM_API_KEY (and optionally LLM_BASE_URL / LLM_MODEL) in .env, then restart the server.',
+      });
+    }
+    sendJson(res, 502, {
+      ok: false,
+      error: err?.message || 'The AI model could not answer.',
+      hint: err?.hint || null,
+    });
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* History tool: questions and answers                                 */
 /* ------------------------------------------------------------------ */
 
 async function handleAsk(req, res) {
@@ -440,13 +511,13 @@ async function handleAsk(req, res) {
   try {
     question = String(JSON.parse(raw || '{}')?.question ?? '').replace(/\s+/g, ' ').trim();
   } catch {
-    return sendJson(res, 400, { ok: false, error: 'Requête invalide : JSON attendu.' });
+    return sendJson(res, 400, { ok: false, error: 'Invalid request: JSON expected.' });
   }
-  if (!question) return sendJson(res, 400, { ok: false, error: 'Posez une question.' });
+  if (!question) return sendJson(res, 400, { ok: false, error: 'Ask a question.' });
   if (question.length > MAX_QUESTION) {
     return sendJson(res, 400, {
       ok: false,
-      error: `Question trop longue (${MAX_QUESTION} caractères maximum).`,
+      error: `Question too long (${MAX_QUESTION} characters maximum).`,
     });
   }
 
@@ -456,20 +527,132 @@ async function handleAsk(req, res) {
   } catch (err) {
     sendJson(res, 502, {
       ok: false,
-      error: err?.message || 'La récupération des marchés a échoué.',
+      error: err?.message || 'Failed to retrieve markets.',
       hint: err?.hint || null,
     });
   }
 }
 
 /* ------------------------------------------------------------------ */
-/* Routage                                                             */
+/* On-demand AI estimate                                              */
+/* ------------------------------------------------------------------ */
+
+async function handleAiEstimate(req, res, dir, context = {}) {
+  const contentType = String(req.headers['content-type'] || '').toLowerCase();
+  if (!contentType.startsWith('application/json')) {
+    return sendJson(res, 415, { ok: false, error: 'Content-Type must be application/json.' });
+  }
+
+  let raw;
+  try {
+    raw = await readBody(req);
+  } catch (err) {
+    return sendJson(res, err.status || 400, { ok: false, error: err.message });
+  }
+
+  let payload;
+  try {
+    payload = raw.trim() ? JSON.parse(raw) : {};
+  } catch {
+    return sendJson(res, 400, { ok: false, error: 'Invalid request: JSON expected.' });
+  }
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return sendJson(res, 400, { ok: false, error: 'Invalid request: a JSON object is expected.' });
+  }
+
+  let slug = null;
+  if (payload.slug !== undefined && payload.slug !== null) {
+    if (typeof payload.slug !== 'string' || !payload.slug.trim() || payload.slug.length > 200) {
+      return sendJson(res, 400, { ok: false, error: 'Invalid market identifier.' });
+    }
+    slug = payload.slug.trim();
+  }
+
+  const cache = readMarketsCache(dir);
+  const markets = cache?.markets || [];
+  let target = null;
+  if (slug) {
+    target = markets.find((m) => m.slug === slug || String(m.id) === slug) || null;
+    if (!target) {
+      return sendJson(res, 404, { ok: false, error: `Unknown tracked market: ${slug}.` });
+    }
+    const endMs = Date.parse(target.endDate || '');
+    if (!Number.isFinite(endMs) || endMs <= Date.now()) {
+      return sendJson(res, 409, { ok: false, error: 'This market is closed: no AI estimate can be produced.' });
+    }
+  }
+
+  if (!llmPublicInfo().configured) {
+    return sendJson(res, 503, {
+      ok: false,
+      error:
+        'AI not configured: set LLM_API_KEY (and optionally LLM_BASE_URL / LLM_MODEL) in .env, then restart the server.',
+    });
+  }
+
+  const state = context.state;
+  if (state.aiJob?.status === 'running') {
+    return sendJson(res, 409, {
+      ok: false,
+      error: 'An AI estimate is already running. Wait for it to finish.',
+      job: publicAiJob(state.aiJob),
+    });
+  }
+
+  const job = {
+    id: randomUUID(),
+    slug: target ? target.slug : null,
+    status: 'running',
+    startedAt: new Date().toISOString(),
+    finishedAt: null,
+    estimated: 0,
+    error: null,
+    hint: null,
+    message: null,
+  };
+  state.aiJob = job;
+
+  void (async () => {
+    try {
+      const summary = await runRefresh({
+        dir,
+        mode: 'ai',
+        only: target ? [target.slug] : null,
+        queue: true,
+        deps: context.refreshDeps || {},
+      });
+      job.finishedAt = new Date().toISOString();
+      job.estimated = summary.predictions;
+      if (summary.predictions > 0) {
+        job.status = 'done';
+        if (summary.ai?.lastError) job.message = `Some estimates failed: ${summary.ai.lastError}`;
+      } else if (summary.ai?.lastError) {
+        job.status = 'error';
+        job.error = summary.ai.lastError;
+      } else {
+        job.status = 'done';
+        job.message =
+          'No market is due for an AI estimate yet (a market is re-estimated at most every 90 min unless its price moved).';
+      }
+    } catch (err) {
+      job.finishedAt = new Date().toISOString();
+      job.status = 'error';
+      job.error = err?.message || 'AI estimate failed.';
+      job.hint = err?.hint || null;
+    }
+  })();
+
+  return sendJson(res, 202, { ok: true, job: publicAiJob(job) });
+}
+
+/* ------------------------------------------------------------------ */
+/* Routing                                                             */
 /* ------------------------------------------------------------------ */
 
 function isSpaPath(pathname) {
   if (pathname === '/') return true;
-  if (['/marches', '/historique', '/alertes', '/methodologie'].includes(pathname)) return true;
-  if (/^\/marche\/[^/]+\/?$/.test(pathname)) return true;
+  if (['/chat', '/markets', '/history', '/alerts', '/methodology'].includes(pathname)) return true;
+  if (/^\/market\/[^/]+\/?$/.test(pathname)) return true;
   return false;
 }
 
@@ -481,11 +664,11 @@ async function serveHtmlFile(res, relative, replaceMaxQuestion = false) {
       : body;
     return send(res, 200, html, 'text/html; charset=utf-8', 'no-cache');
   } catch {
-    return sendJson(res, 500, { ok: false, error: 'Fichier de l’interface introuvable.' });
+    return sendJson(res, 500, { ok: false, error: 'Interface file not found.' });
   }
 }
 
-async function route(req, res, dir) {
+async function route(req, res, dir, context = {}) {
   const url = new URL(req.url, 'http://localhost');
   const pathname = url.pathname;
 
@@ -496,11 +679,23 @@ async function route(req, res, dir) {
 
   /* --- API ---------------------------------------------------------- */
   if (pathname.startsWith('/api/')) {
+    if (pathname === '/api/chat') {
+      if (req.method !== 'POST') {
+        return sendJson(res, 405, { ok: false, error: 'Method not allowed: use POST.' });
+      }
+      return handleChat(req, res, dir);
+    }
     if (pathname === '/api/ask') {
       if (req.method !== 'POST') {
-        return sendJson(res, 405, { ok: false, error: 'Méthode non autorisée : utilisez POST.' });
+        return sendJson(res, 405, { ok: false, error: 'Method not allowed: use POST.' });
       }
       return handleAsk(req, res);
+    }
+    if (pathname === '/api/ai/estimate') {
+      if (req.method !== 'POST') {
+        return sendJson(res, 405, { ok: false, error: 'Method not allowed: use POST.' });
+      }
+      return handleAiEstimate(req, res, dir, context);
     }
 
     const readRoutes =
@@ -510,15 +705,15 @@ async function route(req, res, dir) {
       pathname === '/api/history' ||
       pathname === '/api/alerts';
 
-    if (!readRoutes) return sendJson(res, 404, { ok: false, error: 'Route API inconnue.' });
+    if (!readRoutes) return sendJson(res, 404, { ok: false, error: 'Unknown API route.' });
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       return sendJson(res, 405, {
         ok: false,
-        error: 'API en lecture seule : méthode non autorisée.',
+        error: 'Read-only API: method not allowed.',
       });
     }
 
-    if (pathname === '/api/status') return handleStatus(req, res, dir);
+    if (pathname === '/api/status') return handleStatus(req, res, dir, context);
     if (pathname === '/api/markets') return handleMarkets(req, res, dir, url);
     if (pathname === '/api/history') return handleHistory(req, res, dir);
     if (pathname === '/api/alerts') return handleAlerts(req, res, dir);
@@ -527,14 +722,14 @@ async function route(req, res, dir) {
       try {
         slug = decodeURIComponent(pathname.slice('/api/markets/'.length));
       } catch {
-        return sendJson(res, 400, { ok: false, error: 'Identifiant de marché invalide.' });
+        return sendJson(res, 400, { ok: false, error: 'Invalid market identifier.' });
       }
-      if (!slug) return sendJson(res, 404, { ok: false, error: 'Marché inconnu.' });
+      if (!slug) return sendJson(res, 404, { ok: false, error: 'Unknown market.' });
       return handleMarketDetail(req, res, dir, slug);
     }
   }
 
-  /* --- Interface principale (SPA) ----------------------------------- */
+  /* --- Main interface (SPA) ---------------------------------------- */
   if (req.method === 'GET' || req.method === 'HEAD') {
     const asset = ROOT_STATIC[pathname];
     if (asset) {
@@ -542,34 +737,35 @@ async function route(req, res, dir) {
         const body = await readFile(path.join(PUBLIC_DIR, asset[0]));
         return send(res, 200, body, asset[1], 'no-cache');
       } catch {
-        return sendJson(res, 500, { ok: false, error: 'Fichier de l’interface introuvable.' });
+        return sendJson(res, 500, { ok: false, error: 'Interface file not found.' });
       }
     }
     if (isSpaPath(pathname)) {
       return serveHtmlFile(res, 'index.html');
     }
 
-    const legacy = DEMANDER_STATIC[pathname];
+    const legacy = ASK_STATIC[pathname];
     if (legacy) {
       if (legacy[1].startsWith('text/html')) return serveHtmlFile(res, legacy[0], true);
       try {
         const body = await readFile(path.join(PUBLIC_DIR, legacy[0]));
         return send(res, 200, body, legacy[1], 'no-cache');
       } catch {
-        return sendJson(res, 500, { ok: false, error: 'Fichier de l’interface introuvable.' });
+        return sendJson(res, 500, { ok: false, error: 'Interface file not found.' });
       }
     }
   }
 
-  sendJson(res, 404, { ok: false, error: 'Page inconnue.' });
+  sendJson(res, 404, { ok: false, error: 'Unknown page.' });
 }
 
-export function createServer({ dir } = {}) {
+export function createServer({ dir, refreshDeps } = {}) {
   const resolvedDir = dir || dataDir();
+  const state = { aiJob: null };
   return createHttpServer((req, res) => {
-    route(req, res, resolvedDir).catch((err) => {
+    route(req, res, resolvedDir, { state, refreshDeps }).catch((err) => {
       console.error('[web]', err);
-      if (!res.headersSent) sendJson(res, 500, { ok: false, error: 'Erreur interne du serveur.' });
+      if (!res.headersSent) sendJson(res, 500, { ok: false, error: 'Internal server error.' });
       else res.end();
     });
   });
@@ -585,16 +781,16 @@ function start() {
   server.listen(port, host, () => {
     const bound = server.address()?.port ?? port;
     const base = `http://${host === '0.0.0.0' ? 'localhost' : host}:${bound}`;
-    console.log(`Polymarket Predict — IA vs foule sur ${base}`);
+    console.log(`Polymarket Predict — AI vs crowd at ${base}`);
     if ((process.env.SCHEDULER || 'on').toLowerCase() !== 'off') {
       scheduler = startScheduler({ dir: dataDir() });
       console.log(
-        `[refresh] planificateur actif : marché toutes les ${publicSettings().refreshMinutes} min, ` +
-          `cycle IA toutes les ${publicSettings().aiRefreshMinutes} min ` +
-          `(IA ${llmPublicInfo().configured ? 'configurée' : 'non configurée'}).`,
+        `[refresh] scheduler running: markets every ${publicSettings().refreshMinutes} min, ` +
+          `AI cycle every ${publicSettings().aiRefreshMinutes} min ` +
+          `(AI ${llmPublicInfo().configured ? 'configured' : 'not configured'}).`,
       );
     } else {
-      console.log('[refresh] planificateur désactivé (SCHEDULER=off) : lancez `npm run refresh`.');
+      console.log('[refresh] scheduler disabled (SCHEDULER=off): run `npm run refresh`.');
     }
   });
 

@@ -1,9 +1,9 @@
 /**
- * Alertes : mouvements forts du marché et écarts IA / marché importants.
+ * Alerts: large market moves and significant AI / market gaps.
  *
- * Les alertes sont dérivées du cache et du registre, stockées dans
- * data/cache/alerts.json (100 dernières). Elles ne sont pas des conseils :
- * elles signalent seulement un mouvement ou un désaccord notable.
+ * Alerts are derived from the cache and ledger, stored in
+ * data/cache/alerts.json (latest 100). They are not advice: they only signal
+ * a notable move or disagreement.
  */
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -44,13 +44,13 @@ function fmtPct(value) {
   if (value === null || value === undefined || !Number.isFinite(value)) return 'n/a';
   const points = value * 100;
   const digits = Math.abs(points - Math.round(points)) < 0.05 ? 0 : 1;
-  return `${points.toFixed(digits).replace('.', ',')} %`;
+  return `${points.toFixed(digits)}%`;
 }
 
 function fmtPoints(value) {
   const points = value * 100;
   const rounded = Math.round(points * 10) / 10;
-  const text = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1).replace('.', ',');
+  const text = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
   return `${rounded > 0 ? '+' : ''}${text} pts`;
 }
 
@@ -74,7 +74,7 @@ function recentAlert(existing, type, marketId, nowMs, cooldownMs) {
 }
 
 /**
- * Construit les nouvelles alertes puis fusionne avec les anciennes.
+ * Build new alerts then merge with previous ones.
  * @returns {{alerts: object[], created: object[]}}
  */
 export function buildAlerts({
@@ -95,20 +95,24 @@ export function buildAlerts({
     (Array.isArray(previousMarkets) ? previousMarkets : []).map((m) => [String(m.id), m]),
   );
 
-  // 1. Mouvements forts.
+  // 1. Large moves.
   for (const market of markets) {
     const price = market.price;
     if (!Number.isFinite(price)) continue;
     const category = market.category?.slug || null;
 
     const candidates = [];
-    if (market.change24hBasis === '24h' && Number.isFinite(market.change24h) && Math.abs(market.change24h) >= thresholds.movePoints) {
+    if (
+      market.change24hBasis === '24h' &&
+      Number.isFinite(market.change24h) &&
+      Math.abs(market.change24h) >= thresholds.movePoints
+    ) {
       candidates.push({
         window: '24h',
         delta: market.change24h,
         from: price - market.change24h,
         to: price,
-        text: `Le marché est passé de ${fmtPct(price - market.change24h)} à ${fmtPct(price)} en 24 h (${fmtPoints(market.change24h)}).`,
+        text: `The market moved from ${fmtPct(price - market.change24h)} to ${fmtPct(price)} in 24h (${fmtPoints(market.change24h)}).`,
       });
     }
     const prev = previousById.get(String(market.id));
@@ -116,24 +120,24 @@ export function buildAlerts({
       const delta = price - prev.price;
       if (Math.abs(delta) >= thresholds.movePoints) {
         candidates.push({
-          window: 'relevé précédent',
+          window: 'previous snapshot',
           delta,
           from: prev.price,
           to: price,
-          text: `Le marché est passé de ${fmtPct(prev.price)} à ${fmtPct(price)} depuis le relevé précédent (${fmtPoints(delta)}).`,
+          text: `The market moved from ${fmtPct(prev.price)} to ${fmtPct(price)} since the previous snapshot (${fmtPoints(delta)}).`,
         });
       } else if (market.change24hBasis !== '24h') {
-        // Rattrapage quand l'historique ne couvre pas encore 24 h : on garde
-        // la variation depuis le premier point comme signal « mouvement ».
+        // Catch-up when history does not cover 24h yet: keep the change since
+        // the first point as a "move" signal.
         if (Number.isFinite(market.change1w)) {
           const histDelta = market.change1w;
           if (Math.abs(histDelta) >= thresholds.movePoints) {
             candidates.push({
-              window: 'historique récent',
+              window: 'recent history',
               delta: histDelta,
               from: price - histDelta,
               to: price,
-              text: `Le marché est passé de ${fmtPct(price - histDelta)} à ${fmtPct(price)} sur l'historique disponible (${fmtPoints(histDelta)}).`,
+              text: `The market moved from ${fmtPct(price - histDelta)} to ${fmtPct(price)} over available history (${fmtPoints(histDelta)}).`,
             });
           }
         }
@@ -143,7 +147,10 @@ export function buildAlerts({
 
     candidates.sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
     const best = candidates[0];
-    if (recentAlert(existing, 'move', market.id, nowMs, cooldownMs) || recentAlert(created, 'move', market.id, nowMs, cooldownMs)) {
+    if (
+      recentAlert(existing, 'move', market.id, nowMs, cooldownMs) ||
+      recentAlert(created, 'move', market.id, nowMs, cooldownMs)
+    ) {
       continue;
     }
 
@@ -164,7 +171,7 @@ export function buildAlerts({
     });
   }
 
-  // 2. Écarts IA / marché sur les nouvelles prédictions.
+  // 2. AI / market gaps on new predictions.
   for (const prediction of newPredictions) {
     const edge = prediction.edge;
     const confidence = prediction.confidence;
@@ -172,8 +179,8 @@ export function buildAlerts({
     if (Number.isFinite(confidence) && confidence < thresholds.minConfidence) continue;
     if (existing.some((a) => a.type === 'edge' && a.predictionId === prediction.id)) continue;
 
-    const label = prediction.isYesNo === false ? prediction.outcomeLabel : 'OUI';
-    const direction = edge > 0 ? 'au-dessus' : 'en dessous';
+    const label = prediction.isYesNo === false ? prediction.outcomeLabel : 'YES';
+    const direction = edge > 0 ? 'above' : 'below';
     created.push({
       id: randomUUID(),
       type: 'edge',
@@ -189,8 +196,8 @@ export function buildAlerts({
       confidence,
       direction: edge > 0 ? 'up' : 'down',
       text:
-        `L'IA estime « ${label} » à ${fmtPct(prediction.aiProbability)} contre ${fmtPct(prediction.marketProbability)} ` +
-        `sur le marché, soit ${fmtPoints(edge)} (IA ${direction} du marché, confiance ${Math.round(confidence * 100)}/100).`,
+        `The AI estimates "${label}" at ${fmtPct(prediction.aiProbability)} versus ${fmtPct(prediction.marketProbability)} ` +
+        `on the market, a gap of ${fmtPoints(edge)} (AI ${direction} the market, confidence ${Math.round(confidence * 100)}/100).`,
     });
   }
 

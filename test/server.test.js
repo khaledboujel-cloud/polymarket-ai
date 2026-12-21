@@ -1,6 +1,6 @@
 /**
- * Surface web : la page et ses ressources, puis les refus d'entrée.
- * Aucun test ici n'appelle Polymarket : les requêtes invalides s'arrêtent avant.
+ * Web surface: the page and its assets, then invalid input refusals.
+ * No test here calls Polymarket: invalid requests stop before that.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -23,47 +23,47 @@ function post(base, body, headers = { 'content-type': 'application/json' }) {
   return fetch(`${base}/api/ask`, { method: 'POST', headers, body });
 }
 
-test('la page et ses ressources sont servies avec les en-têtes de sûreté', async () => {
+test('the page and its assets are served with security headers', async () => {
   await withServer(async (base) => {
-    // L'outil questions-réponses historique vit désormais sous /demander.
-    const page = await fetch(`${base}/demander`);
+    // The legacy question-answering tool now lives under /ask.
+    const page = await fetch(`${base}/ask`);
     assert.equal(page.status, 200);
     assert.match(page.headers.get('content-type'), /text\/html; charset=utf-8/);
     assert.match(page.headers.get('content-security-policy'), /default-src 'self'/);
 
     const html = await page.text();
-    assert.match(html, /Posez une question de prédiction/);
+    assert.match(html, /Ask a prediction question/);
     assert.match(html, /id="ask"/);
     assert.match(html, /id="loading"/);
     assert.match(html, /id="error"/);
     assert.match(html, /id="result"/);
-    assert.match(html, /maxlength="500"/, 'la limite vient de MAX_QUESTION, pas du HTML');
+    assert.match(html, /maxlength="500"/, 'the limit comes from MAX_QUESTION, not the HTML');
 
-    const css = await fetch(`${base}/demander/app.css`);
+    const css = await fetch(`${base}/ask/app.css`);
     assert.equal(css.status, 200);
     assert.match(css.headers.get('content-type'), /text\/css/);
 
-    const js = await fetch(`${base}/demander/app.js`);
+    const js = await fetch(`${base}/ask/app.js`);
     assert.equal(js.status, 200);
     assert.match(js.headers.get('content-type'), /javascript/);
   });
 });
 
-test('un corps trop lourd reçoit un 413 lisible et le serveur reste debout', async () => {
+test('an oversized body receives a readable 413 and the server stays up', async () => {
   await withServer(async (base) => {
     const big = await post(base, JSON.stringify({ question: 'a'.repeat(20_000) }));
     assert.equal(big.status, 413);
     const body = await big.json();
     assert.equal(body.ok, false);
-    assert.match(body.error, /trop volumineuse/i);
+    assert.match(body.error, /too large/i);
 
-    // La connexion n'est pas coupée en douce : la page répond encore.
-    const after = await fetch(`${base}/demander`);
+    // The connection is not silently cut: the page still answers.
+    const after = await fetch(`${base}/ask`);
     assert.equal(after.status, 200);
   });
 });
 
-test('les entrées invalides sont refusées avant tout appel réseau', async () => {
+test('invalid input is refused before any network call', async () => {
   await withServer(async (base) => {
     const empty = await post(base, JSON.stringify({ question: '   ' }));
     assert.equal(empty.status, 400);

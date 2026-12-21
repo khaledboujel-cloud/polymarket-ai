@@ -74,8 +74,8 @@ const FED = market({
   liquidity: 28_000,
 });
 
-test('la question française remonte le marché français, pas le basket', () => {
-  const ranked = scoreCandidates('Qui sera le président de la France en 2027 ?', [
+test('the French election question surfaces the French market, not basketball', () => {
+  const ranked = scoreCandidates('Who will be the president of France in 2027?', [
     NBA,
     FRENCH_ELECTION,
     FED,
@@ -85,7 +85,7 @@ test('la question française remonte le marché français, pas le basket', () =>
   assert.ok(ranked[0].match.reasons.length > 0);
 });
 
-test('une entité absente disqualifie le marché (Bitcoin ≠ Hyperliquid)', () => {
+test('a missing entity disqualifies the market (Bitcoin ≠ Hyperliquid)', () => {
   const hyperliquid = market({
     question: 'Will Hyperliquid reach $100 by December 31, 2026?',
     yesPrice: 0.025,
@@ -102,7 +102,7 @@ test('une entité absente disqualifie le marché (Bitcoin ≠ Hyperliquid)', () 
     endDate: '2027-01-01T00:00:00Z',
   });
 
-  const ranked = scoreCandidates('Bitcoin au-dessus de 100 000 dollars fin 2026 ?', [
+  const ranked = scoreCandidates('Will Bitcoin be above 100 000 dollars by the end of 2026?', [
     hyperliquid,
     solana,
     bitcoin,
@@ -110,15 +110,15 @@ test('une entité absente disqualifie le marché (Bitcoin ≠ Hyperliquid)', () 
   assert.equal(ranked[0].id, bitcoin.id);
 });
 
-test('une année différente fait chuter le score', () => {
+test('a different year drops the score', () => {
   const good = market({ question: 'Will Gavin Newsom win the 2028 Democratic presidential nomination?' });
   const wrongYear = market({ question: 'Will Gavin Newsom win the 2024 Democratic presidential nomination?' });
 
-  const ranked = scoreCandidates('Qui sera le candidat démocrate en 2028 ?', [wrongYear, good]);
+  const ranked = scoreCandidates('Who will be the Democratic nominee in 2028?', [wrongYear, good]);
   assert.equal(ranked[0].id, good.id);
 });
 
-test('detectField reconnaît un champ de candidats cohérent', () => {
+test('detectField recognizes a coherent candidate field', () => {
   const candidates = [
     market({ question: 'Will Marine Le Pen win the 2027 French presidential election?', yesPrice: 0.43, groupTitle: 'Marine Le Pen' }),
     market({ question: 'Will David Lisnard win the 2027 French presidential election?', yesPrice: 0.36, groupTitle: 'David Lisnard' }),
@@ -139,7 +139,7 @@ test('detectField reconnaît un champ de candidats cohérent', () => {
   assert.ok(Math.abs(field.sum - 0.93) < 0.01);
 });
 
-test('detectField refuse une somme incohérente (marchés « se qualifier »)', () => {
+test('detectField rejects an incoherent sum ("qualify" markets)', () => {
   const markets = [
     market({ question: 'Will Le Havre qualify for the 2027-28 UEFA Champions League?', yesPrice: 0.9 }),
     market({ question: 'Will Lens qualify for the 2027-28 UEFA Champions League?', yesPrice: 0.6 }),
@@ -155,7 +155,7 @@ test('detectField refuse une somme incohérente (marchés « se qualifier »)', 
   assert.equal(detectField(markets[0], markets), null);
 });
 
-test('un champ « qui gagne » est reconnu, pas un événement sans « who/winner »', () => {
+test('a "who wins" field is recognized, unlike an event without "who/winner"', () => {
   const markets = [
     market({ question: 'Will Barcelona win the 2027 Champions League?', yesPrice: 0.23, groupTitle: 'Barcelona' }),
     market({ question: 'Will Real Madrid win the 2027 Champions League?', yesPrice: 0.2, groupTitle: 'Real Madrid' }),

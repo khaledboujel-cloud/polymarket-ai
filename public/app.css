@@ -81,7 +81,7 @@ p { margin: 0; }
   font-weight: 600;
 }
 
-/* --- En-tête -------------------------------------------------------- */
+/* --- Header --------------------------------------------------------- */
 
 .site-header {
   position: sticky;
@@ -232,6 +232,27 @@ p { margin: 0; }
 }
 a.status-chip:hover { border-color: var(--accent); color: var(--ink); }
 
+.ai-estimate { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; margin-top: 0.9rem; }
+.ai-estimate-btn {
+  padding: 0.55rem 0.9rem;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--ai) 55%, var(--border));
+  background: var(--ai-soft);
+  color: var(--ai);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ai-estimate-btn:hover:not(:disabled) { border-color: var(--ai); filter: brightness(1.04); }
+.ai-estimate-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+.ai-estimate-msg { font-size: 0.78rem; color: var(--muted); }
+.ai-estimate-msg.running { color: var(--ai); }
+.ai-estimate-msg.error { color: var(--danger); }
+.ai-estimate-compact { margin-top: 0.15rem; gap: 0.3rem; }
+.ai-estimate-btn-compact { padding: 0.4rem 0.65rem; font-size: 0.76rem; border-radius: 8px; }
+
 .ai-badge {
   display: inline-flex;
   align-items: center;
@@ -252,7 +273,7 @@ a.status-chip:hover { border-color: var(--accent); color: var(--ink); }
 .ai-badge.on { color: var(--good); background: var(--good-soft); border-color: var(--good-border); }
 .ai-badge.off { color: var(--warn); background: var(--warn-soft); border-color: var(--warn-border); }
 
-/* --- Encarts -------------------------------------------------------- */
+/* --- Callouts ------------------------------------------------------- */
 
 .notice {
   padding: 1rem 1.15rem;
@@ -296,7 +317,7 @@ a.status-chip:hover { border-color: var(--accent); color: var(--ink); }
 }
 .empty-card strong { display: block; color: var(--ink); margin-bottom: 0.25rem; font-size: 0.98rem; }
 
-/* --- Sections et panneaux ------------------------------------------- */
+/* --- Sections and panels -------------------------------------------- */
 
 .section { display: flex; flex-direction: column; gap: 0.9rem; }
 .section-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.4rem 1rem; }
@@ -315,7 +336,7 @@ a.status-chip:hover { border-color: var(--accent); color: var(--ink); }
 .panel-head h2, .panel-head h3 { font-size: 1.08rem; }
 .panel-sub { color: var(--muted); font-size: 0.83rem; }
 
-/* --- Pastilles, écarts, confiance ----------------------------------- */
+/* --- Pills, edges, confidence --------------------------------------- */
 
 .pill {
   display: inline-flex;
@@ -376,7 +397,7 @@ a.status-chip:hover { border-color: var(--accent); color: var(--ink); }
 .card-link { margin-left: auto; font-size: 0.84rem; font-weight: 650; text-decoration: none; white-space: nowrap; }
 .card-link:hover { text-decoration: underline; }
 
-/* --- Barres comparatives (SVG) -------------------------------------- */
+/* --- Comparison bars (SVG) ------------------------------------------ */
 
 .dual-bar { display: block; width: 100%; height: 30px; }
 .dual-bar .bar-track { fill: var(--surface-3); }
@@ -391,7 +412,7 @@ a.status-chip:hover { border-color: var(--accent); color: var(--ink); }
 .swatch-market { background: var(--accent); }
 .swatch-ai { background: var(--ai); }
 
-/* --- Classement des désaccords -------------------------------------- */
+/* --- Disagreement ranking ------------------------------------------- */
 
 .rank-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.85rem; }
 
@@ -432,7 +453,7 @@ a.status-chip:hover { border-color: var(--accent); color: var(--ink); }
   overflow: hidden;
 }
 
-/* --- Explorateur de marchés ----------------------------------------- */
+/* --- Market explorer ------------------------------------------------ */
 
 .toolbar {
   display: flex;
@@ -508,7 +529,7 @@ a.status-chip:hover { border-color: var(--accent); color: var(--ink); }
 .sparkline { width: 110px; height: 28px; flex: none; }
 .sparkline polyline { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 
-/* --- Détail marché -------------------------------------------------- */
+/* --- Market detail -------------------------------------------------- */
 
 .back-link { align-self: flex-start; font-size: 0.86rem; font-weight: 600; text-decoration: none; color: var(--muted); }
 .back-link:hover { color: var(--accent); }
@@ -555,7 +576,7 @@ a.status-chip:hover { border-color: var(--accent); color: var(--ink); }
 }
 .stack { display: flex; flex-direction: column; gap: 1.1rem; min-width: 0; }
 
-/* --- Graphiques ----------------------------------------------------- */
+/* --- Charts --------------------------------------------------------- */
 
 .chart-wrap { width: 100%; overflow: hidden; }
 .chart { display: block; width: 100%; height: auto; }
@@ -572,7 +593,7 @@ a.status-chip:hover { border-color: var(--accent); color: var(--ink); }
 .chart-meta { margin-top: 0.45rem; color: var(--muted); font-size: 0.8rem; }
 .chart-empty { padding: 1.4rem 0.5rem; color: var(--muted); font-size: 0.9rem; text-align: center; }
 
-/* --- Pourquoi l'IA pense ça ----------------------------------------- */
+/* --- Why the AI thinks so ------------------------------------------- */
 
 .why-text { font-size: 0.98rem; line-height: 1.6; }
 .factor-list { margin: 0.75rem 0 0; padding-left: 1.15rem; color: var(--muted); font-size: 0.9rem; display: flex; flex-direction: column; gap: 0.25rem; }
@@ -583,7 +604,7 @@ a.status-chip:hover { border-color: var(--accent); color: var(--ink); }
 .source-meta { color: var(--muted); font-size: 0.78rem; display: block; }
 .small-note { color: var(--muted); font-size: 0.8rem; margin-top: 0.75rem; }
 
-/* --- Carnet d'ordres et règles -------------------------------------- */
+/* --- Order book and rules ------------------------------------------- */
 
 .book-meta { display: flex; flex-wrap: wrap; gap: 0.4rem 0.9rem; color: var(--muted); font-size: 0.83rem; margin-bottom: 0.6rem; }
 .book-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.8rem; }
@@ -603,7 +624,7 @@ summary { cursor: pointer; font-weight: 600; font-size: 0.88rem; color: var(--ac
 .description { margin-top: 0.6rem; white-space: pre-line; font-size: 0.88rem; color: var(--muted); line-height: 1.55; overflow-wrap: anywhere; }
 .rules-snippet { font-size: 0.88rem; color: var(--muted); }
 
-/* --- Tableaux ------------------------------------------------------- */
+/* --- Tables --------------------------------------------------------- */
 
 .table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
 .data-table { width: 100%; border-collapse: collapse; font-size: 0.86rem; min-width: 640px; }
@@ -629,7 +650,7 @@ summary { cursor: pointer; font-weight: 600; font-size: 0.88rem; color: var(--ac
 .status-invalid { color: var(--danger); font-weight: 600; }
 .brier-line { display: block; color: var(--muted); font-size: 0.76rem; font-weight: 400; margin-top: 0.1rem; }
 
-/* --- Historique / performance --------------------------------------- */
+/* --- History / performance ------------------------------------------ */
 
 .integrity { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.9rem; padding: 0.8rem 1rem; border-radius: var(--radius-sm); border: 1px solid var(--border); font-size: 0.88rem; background: var(--surface); }
 .integrity.ok { border-color: var(--good-border); background: var(--good-soft); color: var(--good); }
@@ -662,7 +683,7 @@ summary { cursor: pointer; font-weight: 600; font-size: 0.88rem; color: var(--ac
 .hbar .hbar-fill-market { fill: var(--accent); }
 .vs-value { font-variant-numeric: tabular-nums; font-weight: 700; }
 
-/* --- Alertes -------------------------------------------------------- */
+/* --- Alerts --------------------------------------------------------- */
 
 .alert-list { display: flex; flex-direction: column; gap: 0.7rem; }
 .alert-card { padding: 1rem 1.1rem; border: 1px solid var(--border); border-left-width: 4px; border-radius: var(--radius-sm); background: var(--surface); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 0.35rem; }
@@ -678,7 +699,7 @@ summary { cursor: pointer; font-weight: 600; font-size: 0.88rem; color: var(--ac
 .alert-text { color: var(--muted); font-size: 0.88rem; }
 .alert-foot { display: flex; flex-wrap: wrap; gap: 0.5rem 0.9rem; color: var(--muted); font-size: 0.78rem; }
 
-/* --- Méthode -------------------------------------------------------- */
+/* --- Method --------------------------------------------------------- */
 
 .method { display: flex; flex-direction: column; gap: 1rem; }
 .method h2 { font-size: 1.25rem; margin-bottom: 0.15rem; }
@@ -689,14 +710,14 @@ summary { cursor: pointer; font-weight: 600; font-size: 0.88rem; color: var(--ac
 .code-block { margin: 0.6rem 0 0; padding: 0.85rem 1rem; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-2); color: var(--ink); font-family: var(--mono); font-size: 0.8rem; line-height: 1.6; overflow-x: auto; }
 .formula { font-family: var(--mono); font-size: 0.84rem; color: var(--ink); background: var(--surface-2); padding: 0.12rem 0.35rem; border-radius: 5px; }
 
-/* --- Erreurs -------------------------------------------------------- */
+/* --- Errors --------------------------------------------------------- */
 
 .error-panel { padding: 1.3rem 1.2rem; border: 1px solid var(--danger-border); border-radius: var(--radius); background: var(--danger-soft); color: var(--danger); display: flex; flex-direction: column; gap: 0.4rem; align-items: flex-start; }
 .error-title { font-weight: 750; }
 .error-text { color: inherit; opacity: 0.92; font-size: 0.9rem; }
 .retry-btn { margin-top: 0.35rem; padding: 0.45rem 0.9rem; border: 1px solid currentColor; border-radius: 8px; background: transparent; color: inherit; font-weight: 650; cursor: pointer; }
 
-/* --- Pied de page --------------------------------------------------- */
+/* --- Footer --------------------------------------------------------- */
 
 .site-footer { border-top: 1px solid var(--border); background: var(--surface); }
 .footer-inner { width: min(100% - 2.5rem, 1120px); margin: 0 auto; padding: 1.4rem 0 2rem; display: flex; flex-direction: column; gap: 0.6rem; color: var(--muted); font-size: 0.8rem; }
@@ -705,6 +726,85 @@ summary { cursor: pointer; font-weight: 600; font-size: 0.88rem; color: var(--ac
 .footer-links a:hover { color: var(--accent); }
 
 .noscript { padding: 1rem; text-align: center; background: var(--warn-soft); color: var(--warn); }
+
+/* --- AI chat -------------------------------------------------------- */
+
+.chat-panel { display: flex; flex-direction: column; gap: 0.9rem; }
+.chat-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0.6rem 1rem; }
+.chat-head .section-title { font-size: 1.15rem; }
+.chat-clear { flex: none; padding: 0.4rem 0.75rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--muted); font: inherit; font-size: 0.78rem; font-weight: 600; cursor: pointer; }
+.chat-clear:hover:not(:disabled) { color: var(--danger); border-color: var(--danger-border); background: var(--danger-soft); }
+.chat-clear:disabled { opacity: 0.5; cursor: not-allowed; }
+.chat-log { display: flex; flex-direction: column; gap: 1rem; min-height: 360px; max-height: min(62vh, 680px); overflow-y: auto; padding: 0.9rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
+.chat-log.is-empty { max-height: none; }
+.chat-empty { margin: auto; max-width: 560px; padding: 1.2rem 0.6rem; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 0.6rem; }
+.chat-empty h2 { font-size: 1.15rem; }
+.chat-empty p { color: var(--muted); font-size: 0.9rem; }
+.chat-empty-dot { width: 2.5rem; height: 2.5rem; border-radius: 50%; background: radial-gradient(circle at 35% 30%, var(--ai), color-mix(in srgb, var(--ai) 35%, transparent)); box-shadow: 0 0 0 6px var(--ai-soft); margin-bottom: 0.3rem; }
+.chat-suggestions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.45rem; margin-top: 0.5rem; }
+.chat-suggestion { padding: 0.45rem 0.75rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; font-size: 0.8rem; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+.chat-suggestion:hover:not(:disabled) { border-color: var(--ai); background: var(--ai-soft); }
+.chat-suggestion:disabled { opacity: 0.5; cursor: not-allowed; }
+.chat-msg { display: flex; align-items: flex-start; gap: 0.6rem; max-width: min(100%, 820px); }
+.chat-msg-user { align-self: flex-end; flex-direction: row-reverse; }
+.chat-msg-assistant { align-self: flex-start; }
+.chat-avatar { flex: none; width: 2rem; height: 2rem; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 0.7rem; font-weight: 750; letter-spacing: 0.02em; user-select: none; }
+.avatar-user { background: var(--accent-soft); color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent); }
+.avatar-ai { background: var(--ai-soft); color: var(--ai); border: 1px solid color-mix(in srgb, var(--ai) 30%, transparent); }
+.chat-body { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 0.55rem; }
+.chat-msg-user .chat-body { flex: 0 1 auto; align-items: flex-end; }
+.chat-bubble { padding: 0.7rem 0.9rem; border-radius: 12px; font-size: 0.9rem; line-height: 1.6; overflow-wrap: anywhere; }
+.chat-msg-user .chat-bubble { background: var(--accent); color: var(--accent-ink); border-bottom-right-radius: 4px; }
+.chat-msg-user .chat-bubble p + p { margin-top: 0.35rem; }
+.chat-msg-assistant .chat-bubble { background: var(--surface); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
+.chat-rich { display: flex; flex-direction: column; gap: 0.45rem; }
+.chat-rich p { margin: 0; }
+.chat-rich ul, .chat-rich ol { margin: 0; padding-left: 1.25rem; display: flex; flex-direction: column; gap: 0.25rem; }
+.chat-rich a { overflow-wrap: anywhere; }
+.chat-heading { font-weight: 700; }
+.chat-inline-code { font-family: var(--mono); font-size: 0.82em; padding: 0.08rem 0.3rem; border-radius: 5px; background: var(--surface-2); }
+.chat-cite { display: inline-flex; align-items: center; padding: 0 0.3rem; margin: 0 0.05rem; border: 1px solid color-mix(in srgb, var(--ai) 35%, var(--border)); border-radius: 5px; background: var(--ai-soft); color: var(--ai); font-family: var(--mono); font-size: 0.75rem; font-weight: 700; line-height: 1.45; cursor: pointer; vertical-align: baseline; }
+.chat-cite:hover { border-color: var(--ai); }
+.chat-markets { display: flex; flex-direction: column; gap: 0.5rem; }
+.chat-market-card { padding: 0.7rem 0.8rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); display: flex; flex-direction: column; gap: 0.35rem; transition: outline-color 0.2s, border-color 0.2s; outline: 2px solid transparent; outline-offset: 1px; }
+.chat-market-card.chat-highlight { outline-color: var(--ai); border-color: var(--ai); }
+.chat-market-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.chat-market-ref { font-family: var(--mono); font-size: 0.7rem; font-weight: 750; padding: 0.08rem 0.35rem; border-radius: 5px; background: var(--ai-soft); color: var(--ai); }
+.chat-market-q { font-size: 0.88rem; font-weight: 650; line-height: 1.4; }
+.chat-market-q a { color: var(--ink); text-decoration: none; }
+.chat-market-q a:hover { color: var(--accent); }
+.chat-market-metrics { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.8rem; font-size: 0.8rem; }
+.chat-market-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.9rem; margin-top: 0.1rem; }
+.chat-market-foot .card-link { margin-left: 0; }
+.chat-ext-link { font-size: 0.78rem; color: var(--muted); text-decoration: none; }
+.chat-ext-link:hover { color: var(--accent); text-decoration: underline; }
+.chat-meta { color: var(--muted); font-size: 0.72rem; }
+.chat-pending-bubble { display: flex; align-items: center; gap: 0.55rem; color: var(--muted); }
+.chat-pending-bubble .spinner { width: 1rem; height: 1rem; margin: 0; }
+.chat-error { font-size: 0.85rem; }
+.chat-form { display: flex; flex-direction: column; gap: 0.4rem; }
+.chat-compose-row { display: flex; align-items: flex-end; gap: 0.55rem; }
+.chat-input { flex: 1; resize: vertical; min-height: 2.9rem; max-height: 12rem; padding: 0.65rem 0.8rem; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 0.9rem; line-height: 1.45; }
+.chat-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+.chat-input:disabled { opacity: 0.65; cursor: not-allowed; }
+.chat-actions { display: flex; gap: 0.45rem; flex: none; }
+.chat-send, .chat-stop { padding: 0.65rem 1rem; border-radius: 10px; border: 1px solid transparent; font: inherit; font-size: 0.86rem; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.chat-send { background: var(--accent); color: var(--accent-ink); }
+.chat-send:hover:not(:disabled) { filter: brightness(1.06); }
+.chat-send:disabled { opacity: 0.5; cursor: not-allowed; }
+.chat-stop { background: var(--surface); border-color: var(--danger-border); color: var(--danger); }
+.chat-stop:hover { background: var(--danger-soft); }
+.chat-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.2rem 0.8rem; color: var(--muted); font-size: 0.74rem; }
+.chat-counter { font-family: var(--mono); font-size: 0.72rem; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 640px) {
+  .chat-compose-row { flex-direction: column; align-items: stretch; }
+  .chat-actions { justify-content: flex-end; }
+  .chat-send, .chat-stop { flex: 1; }
+  .chat-log { max-height: 58vh; padding: 0.7rem; }
+  .chat-msg { max-width: 100%; }
+  .chat-avatar { width: 1.8rem; height: 1.8rem; font-size: 0.66rem; }
+}
 
 /* --- Responsive ----------------------------------------------------- */
 

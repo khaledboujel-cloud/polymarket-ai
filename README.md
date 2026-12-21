@@ -1,16 +1,20 @@
-# Polymarket Predict — l'IA face au marché
+# Polymarket Predict — AI vs the market
 
-Un site web local (Node.js ≥ 20, **zéro dépendance**, zéro build) qui suit de vrais
-marchés **Polymarket** et affiche, pour chacun, **la probabilité estimée par l'IA**
-à partir d'actualités, la probabilité implicite du marché, et **l'écart (« edge »)**
-qui en résulte — avec un historique public infalsifiable et un suivi de performance.
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A520-339933.svg)](https://nodejs.org)
+[![Zero dependencies](https://img.shields.io/badge/runtime%20dependencies-0-brightgreen.svg)](#)
 
-> ⚠️ **Ce n'est pas un conseil financier.** Outil d'information et de recherche :
-> aucun pari, aucun ordre, aucun lien d'affiliation avec Polymarket. Les données
-> proviennent des API publiques de Polymarket et restent soumises à ses
-> [conditions d'utilisation](https://polymarket.com/tos).
+A local web app (Node.js ≥ 20, **zero dependencies**, zero build) that tracks real
+**Polymarket** markets and shows, for each one, **the probability estimated by AI**
+from news, the market-implied probability, and the resulting **gap (“edge”)** —
+with a tamper-evident public history and performance tracking.
 
-## Démarrage rapide
+> ⚠️ **This is not financial advice.** Information and research tool only: no
+> betting, no orders, no affiliation with Polymarket. Data comes from Polymarket's
+> public APIs and remains subject to its
+> [terms of use](https://polymarket.com/tos).
+
+## Quick start
 
 ```bash
 cd polymarket-ai
@@ -18,24 +22,25 @@ npm run web
 # → http://127.0.0.1:8787
 ```
 
-Au démarrage, le serveur lance une première synchronisation en arrière-plan
-(Gamma + CLOB + Data API) puis la répète toutes les 10 minutes ; la page se met
-à jour toute seule. Pour un cycle ponctuel (ou via cron) :
+On startup, the server runs an initial synchronization in the background
+(Gamma + CLOB + Data API) and then repeats it every 10 minutes; the page updates
+on its own. AI estimates can also be triggered on demand from the home page
+(“Run AI estimate”), a pending market card or a market page (“Estimate with AI”).
+For a one-off run (or via cron):
 
 ```bash
-npm run refresh            # marchés, résolutions, cycle IA si dû, alertes
-npm run refresh -- --ai    # force le cycle IA
-npm run refresh -- --no-ai # données de marché seulement
-npm run refresh -- --only <slug> --ai   # cible un marché précis
+npm run refresh            # markets, resolutions, AI cycle if due, alerts
+npm run refresh -- --ai    # force the AI cycle
+npm run refresh -- --no-ai # market data only
+npm run refresh -- --only <slug> --ai   # target a specific market
 ```
 
-### Activer l'IA
+### Enable the AI
 
-Sans modèle configuré, le site fonctionne en **mode données de marché uniquement**
-et l'indique clairement : **aucune probabilité n'est inventée**. Pour activer les
-estimations, copiez `.env.example` en `.env` et renseignez n'importe quelle API
-compatible OpenAI (OpenAI, OpenRouter, Groq, Mistral, DeepSeek, Baseten, Ollama ou
-LM Studio en local) :
+Without a configured model, the site runs in **market-data-only mode** and says
+so clearly: **no probability is made up**. To enable estimates, copy
+`.env.example` to `.env` and provide any OpenAI-compatible API (OpenAI,
+OpenRouter, Groq, Mistral, DeepSeek, Baseten, or Ollama / LM Studio locally):
 
 ```ini
 LLM_API_KEY=sk-...
@@ -43,244 +48,289 @@ LLM_BASE_URL=https://api.openai.com/v1
 LLM_MODEL=gpt-4o-mini
 ```
 
-Modèle local sans clé (détecté automatiquement) :
+OpenRouter with its free models (free key at https://openrouter.ai/keys), with
+automatic fallback if the first one is unavailable:
+
+```ini
+LLM_API_KEY=sk-or-v1-...
+LLM_BASE_URL=https://openrouter.ai/api/v1
+LLM_MODEL=nvidia/nemotron-3.5-super-vl:free
+LLM_FALLBACK_MODELS=nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free,google/gemma-4-31b-it:free
+LLM_REASONING=off
+```
+
+Local model without a key (detected automatically):
 
 ```ini
 LLM_BASE_URL=http://127.0.0.1:11434/v1   # Ollama
 LLM_MODEL=llama3.1
 ```
 
-`.env` est ignoré par Git et n'est jamais exposé par l'API. Relancez ensuite le
-serveur ou lancez `npm run refresh -- --ai`. La page **Méthode** du site détaille
-aussi la configuration.
+`.env` is ignored by Git and is never exposed by the API. Then restart the
+server or run `npm run refresh -- --ai`. The **Method** page of the site also
+details the configuration.
 
-## Ce que fait le produit
+## What the product does
 
-### 1. Trouver de la valeur, pas répéter les cotes
+### 1. Find value, don't repeat the odds
 
-- Pour chaque marché suivi, l'IA reçoit la question, les règles de résolution,
-  l'échéance et une liste d'articles d'actualité récents. **Le prix Polymarket ne
-  lui est jamais communiqué** : elle forme sa propre probabilité.
-- Elle renvoie un JSON strict : `probability` (0–100), `confidence` (0–100),
-  `summary` (explication courte en français simple), `factors` et les `sources`
-  qu'elle a réellement utilisées (indices validés côté serveur).
-- **Écart** = probabilité IA − prix du marché (en points). Un écart positif
-  signifie que l'IA juge l'issue plus probable que la foule.
-- Recherche web : **Google Actualités RSS** par défaut (public, sans clé) ; Brave
-  Search ou Webz.io si une clé est fournie (`NEWS_PROVIDER`, `BRAVE_SEARCH_API_KEY`,
-  `WEBZ_API_TOKEN`). Les titres, éditeurs, dates et liens utilisés sont figés
-  dans la prédiction.
+- For each tracked market, the AI receives the question, the resolution rules,
+  the deadline and a list of recent news articles. **The Polymarket price is
+  never given to it**: it forms its own probability.
+- It returns strict JSON: `probability` (0–100), `confidence` (0–100),
+  `summary` (a short explanation in plain language), `factors` and the `sources`
+  it actually used (indices validated server-side).
+- **Edge** = AI probability − market price (in points). A positive edge means
+  the AI considers the outcome more likely than the crowd.
+- Web research: **Google News RSS** by default (public, no key); Brave Search
+  or Webz.io if a key is provided (`NEWS_PROVIDER`, `BRAVE_SEARCH_API_KEY`,
+  `WEBZ_API_TOKEN`). The titles, publishers, dates and links used are frozen
+  into the prediction.
 
-### 2. Prouver que ça marche — sans triche possible
+### 2. Prove it works — with no way to cheat
 
-- Chaque prédiction est ajoutée à la fin de `data/ledger.jsonl` (append-only),
-  **chaînée par empreintes SHA-256** (`prevHash` + `hash` par ligne). Toute
-  modification passée rompt la chaîne : la page Historique le signale et exclut
-  les entrées non vérifiées des scores.
-- Chaque prédiction porte la date serveur de son enregistrement. Une prédiction
-  datée **après l'échéance** du marché (ou après la résolution constatée) est
-  automatiquement **exclue des scores**.
-- Les résolutions sont ajoutées plus tard comme événements distincts, uniquement
-  quand Gamma indique le marché clôturé avec une issue finale 0/1.
-- Aucune route de l'API ne permet de modifier ou supprimer une entrée ; `POST`,
-  `PUT`, `DELETE`, `PATCH` sur l'API répondent `405`.
-- Page **Historique** : Brier score IA vs marché, courbe de calibration (10
-  tranches), ECE, nombre de victoires IA/marché, journal complet des prédictions
-  avec statut et Brier par ligne.
-  - Brier = moyenne de `(probabilité − issue)²` (0 parfait, 0,25 = hasard pour un
-    binaire, plus bas = meilleur).
+- Every prediction is appended to `data/ledger.jsonl` (append-only),
+  **chained with SHA-256 hashes** (`prevHash` + `hash` per line). Any past
+  modification breaks the chain: the History page reports it and excludes
+  unverified entries from the scores.
+- Every prediction carries the server timestamp of its recording. A prediction
+  dated **after the market deadline** (or after the observed resolution) is
+  automatically **excluded from the scores**.
+- Resolutions are added later as separate events, only when Gamma reports the
+  market closed with a final 0/1 outcome.
+- No API route can edit or delete an entry; `POST`, `PUT`, `DELETE`, `PATCH` on
+  the API return `405`.
+- **History** page: AI vs market Brier score, calibration curve (10 bins), ECE,
+  number of AI/market wins, full prediction journal with status and per-row
+  Brier score.
+  - Brier = mean of `(probability − outcome)²` (0 is perfect, 0.25 is chance for
+    a binary question, lower is better).
 
-### 3. Données et technique
+### 3. Data and technical details
 
-| Source | Usage |
+| Source | Use |
 |---|---|
-| **Gamma API** (`gamma-api.polymarket.com`) | Catalogue par catégorie (tags), règles de résolution, clôture et issue finale |
-| **CLOB API** (`clob.polymarket.com`) | Carnet d'ordres (`/book`), meilleur achat/vente, midpoint |
-| **Data API** (`data-api.polymarket.com`) | Historique de prix 7 jours (`/v2/prices-history`) — l'ancien endpoint CLOB est retiré (HTTP 410) |
-| **Google Actualités RSS** (+ Brave/Webz optionnels) | Recherche d'actualités par marché |
+| **Gamma API** (`gamma-api.polymarket.com`) | Catalog by category (tags), resolution rules, close time and final outcome |
+| **CLOB API** (`clob.polymarket.com`) | Order book (`/book`), best bid/ask, midpoint |
+| **Data API** (`data-api.polymarket.com`) | 7-day price history (`/v2/prices-history`) — the old CLOB endpoint was retired (HTTP 410) |
+| **Google News RSS** (plus optional Brave/Webz) | Per-market news research |
 
-- **Cache** : les pages lisent `data/cache/markets.json`, `alerts.json`,
-  `status.json` — **aucune visite ne déclenche d'appel IA**.
-- **Planificateur** : marché toutes les `REFRESH_MINUTES` (10 min), cycle IA
-  toutes les `AI_REFRESH_MINUTES` (120 min) avec budget `AI_MAX_PER_CYCLE`
-  (4 marchés/passage) et réestimation anticipée si le prix bouge de plus de
-  `AI_REESTIMATE_MOVE_POINTS` (7 pts). Un marché n'est réestimé qu'après
+- **Cache**: pages read `data/cache/markets.json`, `alerts.json`,
+  `status.json` — **no visit triggers an AI call**.
+- **Scheduler**: markets every `REFRESH_MINUTES` (10 min), AI cycle every
+  `AI_REFRESH_MINUTES` (120 min) with an `AI_MAX_PER_CYCLE` budget (4
+  markets/pass) and early re-estimation when the price moves by more than
+  `AI_REESTIMATE_MOVE_POINTS` (7 points). A market is re-estimated only after
   `AI_MIN_INTERVAL_MINUTES` (90 min).
-- **Cron externe** : `SCHEDULER=off npm run web` puis, par exemple :
+- **External cron**: `SCHEDULER=off npm run web` and then, for example:
   ```cron
-  */10 * * * * cd /chemin/vers/polymarket-ai && SCHEDULER=off npm run refresh --silent >> /var/log/pm-refresh.log 2>&1
+  */10 * * * * cd /path/to/polymarket-ai && SCHEDULER=off npm run refresh --silent >> /var/log/pm-refresh.log 2>&1
   ```
-- **Alertes** (`/alertes`) : mouvement fort (≥ 8 pts sur 24 h ou depuis le relevé
-  précédent, anti-doublon 6 h) et écart IA/marché important (≥ 15 pts avec
-  confiance ≥ 50/100).
-- **Catégories** : Politique, Crypto, Sport, Économie, Tech, Monde, Société
-  (tags Gamma `politics`, `crypto`, `sports`, `economy`, `tech`, `world`,
-  `pop-culture`), avec un marché binaire actif par événement, prix entre 3 % et
-  97 %, liquidité/volume minimaux, échéance future.
+- **Alerts** (`/alerts`): strong move (≥ 8 points over 24 h or since the previous
+  quote, 6 h cooldown) and large AI/market gap (≥ 15 points with confidence
+  ≥ 50/100).
+- **Categories**: Politics, Crypto, Sports, Economy, Tech, World, Culture
+  (Gamma tags `politics`, `crypto`, `sports`, `economy`, `tech`, `world`,
+  `pop-culture`), with one active binary market per event, prices between 3 %
+  and 97 %, minimum liquidity/volume, and a future deadline.
 
-### 4. Expérience utilisateur
+### 4. User experience
 
-Interface 100 % française, rapide, sans framework, adaptée au mobile, thème
-clair/sombre (`light-dark()`), CSP stricte (`self` uniquement, aucun script ni
-style inline) :
+A fast, framework-free, mobile-friendly English interface, light/dark theme
+(`light-dark()`), strict CSP (`self` only, no inline scripts or styles):
 
-| Route | Contenu |
+| Route | Content |
 |---|---|
-| `/` | **Classement des désaccords** : marchés où \|IA − marché\| est le plus grand, avec écart, confiance, explication courte ; aperçu des marchés suivis |
-| `/marches` | Explorateur : recherche, filtres par catégorie, tri (écart IA, volume 24 h, échéance, A→Z) |
-| `/marche/:slug` | Verdict marché vs IA vs écart, **graphique d'évolution** (prix 7 j + points IA), « Pourquoi l'IA pense ça », sources cliquables, carnet CLOB, règles de résolution, historique des estimations |
-| `/historique` | Intégrité du registre, Brier IA vs marché, courbe de calibration, journal des prédictions |
-| `/alertes` | Mouvements forts et désaccords IA/marché, seuils actifs |
-| `/methodologie` | Pipeline, données, preuve, configuration IA, limites, avertissements et conditions Polymarket |
+| `/` | **Disagreement ranking**: markets where \|AI − market\| is largest, with edge, confidence, short explanation; preview of tracked markets |
+| `/chat` | **AI chat**: ask a question in English; the AI answers from tracked markets, their estimates, alerts and, for an untracked topic, public markets found live on Polymarket (cited markets shown as cards, conversation kept in the tab) |
+| `/markets` | Explorer: search, category filters, sort (AI edge, 24 h volume, deadline, A→Z) |
+| `/market/:slug` | Market vs AI vs edge verdict, **evolution chart** (7-day price + AI points), “Why the AI thinks so”, clickable sources, CLOB order book, resolution rules, prediction history |
+| `/history` | Ledger integrity, AI vs market Brier score, calibration curve, prediction journal |
+| `/alerts` | Strong moves and AI/market disagreements, active thresholds |
+| `/methodology` | Pipeline, data, proof, AI configuration, limits, disclaimers and Polymarket terms |
 
-### 5. Avertissements et conditions d'utilisation
+### 5. Disclaimers and terms of use
 
-- Bandeau permanent et rappels sur chaque page : **ce n'est pas un conseil
-  financier**, aucun pari, aucun ordre, aucun lien avec Polymarket.
-- Les données proviennent des API publiques de Polymarket et restent sa
-  propriété ; toute exposition publique ou redistribution doit respecter les
-  [conditions d'utilisation de Polymarket](https://polymarket.com/tos) et sa
-  [documentation développeur](https://docs.polymarket.com). Vérifiez aussi la
-  législation applicable dans votre juridiction.
-- Les accès en lecture utilisés sont publics (aucune clé Polymarket, aucune
-  donnée privée).
+- Permanent banner and reminders on every page: **this is not financial
+  advice**, no betting, no orders, no affiliation with Polymarket.
+- Data comes from Polymarket's public APIs and remains its property; any public
+  display or redistribution must comply with
+  [Polymarket's terms of use](https://polymarket.com/tos) and its
+  [developer documentation](https://docs.polymarket.com). Also check the laws
+  applicable in your jurisdiction.
+- The read accesses used are public (no Polymarket key, no private data).
 
 ## Configuration (`.env`)
 
-Toutes les variables sont optionnelles ; voir [.env.example](.env.example).
-Principales :
+All variables are optional; see [.env.example](.env.example). Main ones:
 
-| Variable | Défaut | Effet |
+| Variable | Default | Effect |
 |---|---|---|
-| `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` | — / OpenAI / `gpt-4o-mini` | Modèle IA compatible OpenAI (endpoint local accepté sans clé) |
+| `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` | — / OpenAI / `gpt-4o-mini` | OpenAI-compatible AI model (local endpoint accepted without a key) |
+| `LLM_FALLBACK_MODELS` | — | OpenRouter: up to 2 fallback models, comma-separated |
+| `LLM_REASONING` | — | `off` disables reasoning on hybrid models (OpenRouter) |
 | `NEWS_PROVIDER` | `auto` | `auto`, `google`, `brave`, `webz` |
-| `BRAVE_SEARCH_API_KEY`, `WEBZ_API_TOKEN` | — | Fournisseurs d'actualités optionnels |
-| `REFRESH_MINUTES` | `10` | Cadence marché (prix, historiques, résolutions, alertes) |
-| `AI_REFRESH_MINUTES` | `120` | Cadence du cycle IA |
-| `AI_MAX_PER_CYCLE` | `4` | Budget de marchés estimés par cycle (`0` = aucun) |
-| `AI_MIN_INTERVAL_MINUTES` | `90` | Délai minimal entre deux estimations d'un même marché |
-| `AI_REESTIMATE_MOVE_POINTS` | `0.07` | Réestimation si le prix bouge de ≥ 7 pts |
-| `MARKETS_PER_CATEGORY`, `MARKETS_LIMIT` | `3`, `24` | Taille du catalogue suivi |
-| `ALERT_MOVE_POINTS`, `ALERT_EDGE_POINTS`, `ALERT_MIN_CONFIDENCE`, `ALERT_COOLDOWN_HOURS` | `0.08`, `0.15`, `0.5`, `6` | Seuils d'alertes |
-| `DATA_DIR` | `./data` | Cache + registre append-only (à monter sur un volume persistant en production) |
-| `PORT`, `HOST` | `8787`, `127.0.0.1` | Écoute du serveur |
-| `SCHEDULER` | `on` | `off` pour désactiver le planificateur interne |
-| `POLYMARKET_DNS`, `POLYMARKET_RESOLVE`, `POLYMARKET_TIMEOUT_MS` | `auto`, —, `20000` | Résolution réseau (voir ci-dessous) |
+| `BRAVE_SEARCH_API_KEY`, `WEBZ_API_TOKEN` | — | Optional news providers |
+| `REFRESH_MINUTES` | `10` | Market refresh cadence (prices, histories, resolutions, alerts) |
+| `AI_REFRESH_MINUTES` | `120` | AI cycle cadence |
+| `AI_MAX_PER_CYCLE` | `4` | Budget of estimated markets per cycle (`0` = none) |
+| `AI_MIN_INTERVAL_MINUTES` | `90` | Minimum delay between two estimates of the same market |
+| `AI_REESTIMATE_MOVE_POINTS` | `0.07` | Re-estimate if the price moves by ≥ 7 points |
+| `MARKETS_PER_CATEGORY`, `MARKETS_LIMIT` | `3`, `24` | Tracked catalog size |
+| `ALERT_MOVE_POINTS`, `ALERT_EDGE_POINTS`, `ALERT_MIN_CONFIDENCE`, `ALERT_COOLDOWN_HOURS` | `0.08`, `0.15`, `0.5`, `6` | Alert thresholds |
+| `DATA_DIR` | `./data` | Cache + append-only ledger (mount on a persistent volume in production) |
+| `PORT`, `HOST` | `8787`, `127.0.0.1` | Server listen address |
+| `SCHEDULER` | `on` | `off` disables the internal scheduler |
+| `POLYMARKET_DNS`, `POLYMARKET_RESOLVE`, `POLYMARKET_TIMEOUT_MS` | `auto`, —, `20000` | Network resolution (see below) |
 
-## API HTTP (lecture seule)
+## HTTP API
 
-| Route | Réponse |
+Market data routes are read-only. AI actions (`/api/chat`, `/api/ask`,
+`/api/ai/estimate`) only run when explicitly requested with `POST`.
+
+| Route | Response |
 |---|---|
-| `GET /api/status` | État réel : IA configurée ou non, dernier rafraîchissement, erreurs, réglages, intégrité du registre |
-| `GET /api/markets?category=&q=` | Marchés suivis + dernière prédiction (IA, marché, écart, confiance, sources), historique et carnet |
-| `GET /api/markets/:slug` | Détail d'un marché (même clôturé, depuis le registre) + toutes ses prédictions évaluées + résolution |
-| `GET /api/history` | Intégrité, statistiques (Brier, ECE, calibration), 300 dernières prédictions du journal |
-| `GET /api/alerts` | Alertes et seuils actifs |
-| `POST /api/ask` | Outil questions-réponses historique (page `/demander`) |
+| `GET /api/status` | Real state: whether AI is configured, last refresh, errors, settings, ledger integrity, on-demand AI job (`aiJob`) |
+| `GET /api/markets?category=&q=` | Tracked markets + latest prediction (AI, market, edge, confidence, sources), history and order book |
+| `GET /api/markets/:slug` | Market detail (even when closed, from the ledger) + all its scored predictions + resolution |
+| `GET /api/history` | Integrity, statistics (Brier, ECE, calibration), last 300 journal predictions |
+| `GET /api/alerts` | Alerts and active thresholds |
+| `POST /api/chat` | AI chat: `{ messages: [{ role, content }, …] }` (or `{ question }`) → answer, cited markets and model used; never writes to the ledger |
+| `POST /api/ai/estimate` | On-demand AI estimate (`Content-Type: application/json`): `{ "slug": "…" }` targets one tracked market, `{}` selects the next due markets. Starts the regular refresh pipeline in the background and returns `202 { ok: true, job }`; progress and result are exposed as `aiJob` in `/api/status`, and the prediction is appended to the ledger |
+| `POST /api/ask` | Legacy question-answering tool (page `/ask`) |
 
-## Fonctionnement interne
+## Internal structure
 
 ```
 src/
-├── config.js       # réglages lus à l'appel (env), catégories
-├── http.js         # HTTPS + DNS-over-HTTPS (blocage ANJ en France) + reprises
-├── polymarket.js   # Gamma (catégories, résolution), CLOB (carnet, midpoint), Data API (historique)
-├── markets.js      # sélection des marchés suivis, normalisation, enrichissement, downsample
-├── research.js     # actualités : Google News RSS + Brave/Webz optionnels
-├── llm.js          # client OpenAI-compatible (chat, extraction JSON)
-├── forecast.js     # prompt sans prix, validation JSON, sources, confiance
-├── ledger.js       # registre append-only chaîné SHA-256 (prédictions + résolutions)
-├── scoring.js      # Brier, calibration, ECE, exclusion anti-triche
-├── alerts.js       # mouvements forts, écarts IA/marché, anti-doublon
-├── refresh.js      # pipeline complet + CLI `npm run refresh`
-├── scheduler.js    # planificateur en processus
-├── server.js       # pages + API lecture seule + /demander
+├── config.js       # settings read on demand (env), categories
+├── http.js         # HTTPS + DNS-over-HTTPS (ANJ blocking in France) + retries
+├── polymarket.js   # Gamma (categories, resolution), CLOB (book, midpoint), Data API (history)
+├── markets.js      # tracked-market selection, normalization, enrichment, downsampling
+├── research.js     # news: Google News RSS + optional Brave/Webz
+├── llm.js          # OpenAI-compatible client (chat, JSON extraction)
+├── chat.js         # AI chat: Polymarket context (tracked + live), prompt, cited markets
+├── forecast.js     # price-free prompt, JSON validation, sources, confidence
+├── ledger.js       # append-only SHA-256 chained ledger (predictions + resolutions)
+├── scoring.js      # Brier, calibration, ECE, anti-cheat exclusions
+├── alerts.js       # strong moves, AI/market gaps, cooldown
+├── refresh.js      # full pipeline + `npm run refresh` CLI
+├── scheduler.js    # in-process scheduler
+├── server.js       # pages + API (read, /api/chat, /api/ask, /api/ai/estimate)
 └── engine.js, index.js, retrieve.js, relevance.js, answer.js, render.js,
-    concepts.js, format.js, text.js   # outil questions-réponses historique (CLI + /demander)
+    concepts.js, format.js, text.js   # legacy question-answering tool (CLI + /ask)
 public/
-├── index.html, app.css, app.js     # tableau de bord (SPA vanilla, CSP self)
-└── demander/                       # ancienne interface questions-réponses
-test/                               # 116 tests hors ligne + 3 tests live (LIVE=1)
-data/                               # créé à l'exécution (ignoré par Git)
+├── index.html, app.css, app.js     # dashboard (vanilla SPA, CSP self) + chat
+└── ask/                            # legacy question-answering interface
+test/                               # 139 offline tests + 3 live tests (LIVE=1)
+data/                               # created at runtime (ignored by Git)
 ```
 
-### Format du registre (`data/ledger.jsonl`)
+### Ledger format (`data/ledger.jsonl`)
 
-Chaque ligne est un JSON : `{ ...entrée, prevHash, hash }` où
-`hash = SHA-256(prevHash + "\n" + JSON canonique de l'entrée sans hash)`.
-La première entrée pointe vers `000…0`. Deux types d'entrées :
+Each line is JSON: `{ ...entry, prevHash, hash }` where
+`hash = SHA-256(prevHash + "\n" + canonical JSON of the entry without hash)`.
+The first entry points to `000…0`. Two entry types:
 
-- `prediction` : `createdAt`, `marketId`, `marketSlug`, `question`, `category`,
+- `prediction`: `createdAt`, `marketId`, `marketSlug`, `question`, `category`,
   `marketProbability`, `aiProbability`, `edge`, `confidence`, `rationale`,
   `factors`, `sources`, `model`, `research`, `marketEndDate`, `snapshot`.
-- `resolution` : `createdAt` (date d'observation), `marketId`, `outcome` (0/1),
+- `resolution`: `createdAt` (observation date), `marketId`, `outcome` (0/1),
   `observedPrice`, `closedTime`, `source: "gamma"`.
 
-## Réseau : le DNS français bloque Polymarket
+## Network: French DNS blocks Polymarket
 
-En France, certains FAI redirigent `polymarket.com` (et ses sous-domaines) vers
-une page « offre illégale » de l'ANJ : le certificat TLS ne correspond plus.
-Comme l'outil questions-réponses historique, ce site résout les hôtes via
-**DNS-over-HTTPS** (Cloudflare puis Google) avant de se connecter, avec repli
-silencieux sur le DNS système. Réglages : `POLYMARKET_DNS=auto|doh|system`,
-`POLYMARKET_RESOLVE="host=ip,…"`. Utilisez ces réglages dans le respect des
-règles de votre réseau et de la législation applicable.
+In France, some ISPs redirect `polymarket.com` (and its subdomains) to an
+“illegal offer” page from the ANJ: the TLS certificate no longer matches. Like
+the legacy question-answering tool, this site resolves hosts via
+**DNS-over-HTTPS** (Cloudflare then Google) before connecting, with a silent
+fallback to the system DNS. Settings: `POLYMARKET_DNS=auto|doh|system`,
+`POLYMARKET_RESOLVE="host=ip,…"`. Use these settings in compliance with your
+network rules and applicable law.
 
-## Tests et état de vérification
-
-```bash
-npm test                  # 119 tests : 116 hors ligne + 3 live ignorés
-LIVE=1 npm run test:live  # 3 tests contre les vraies API Polymarket + actualités
-```
-
-**Vérifié en réel dans cet environnement :**
-
-- Gamma (marchés, catégories, règles), CLOB (`/book`), Data API
-  (`/v2/prices-history`) et résolution Gamma sur un marché clôturé réel.
-- Rafraîchissement complet : 21 marchés réels (3 par catégorie), prix CLOB,
-  historiques 7 jours, alertes de mouvement réelles, cache et statut.
-- Recherche d'actualités réelle via Google Actualités RSS.
-- Parcours complet **marché réel → actualités réelles → client OpenAI-compatible
-  → registre chaîné → scores** via `LIVE=1 npm run test:live`, avec un
-  **serveur local compatible OpenAI (stub)** : le fournisseur IA réel n'était pas
-  joignable faute de clé, donc l'estimation produite par ce test n'est **pas**
-  celle d'un vrai modèle.
-- Interface testée dans le navigateur (accueil, marchés, détail + graphique,
-  historique, alertes, méthode, mobile 390 px) sans erreur console.
-
-**Non vérifié (à faire avec vos clés) :**
-
-- Appel à un vrai fournisseur LLM (OpenAI, OpenRouter, Mistral, Ollama…) :
-  aucune clé n'était présente dans l'environnement. Le pipeline est prêt : il
-  suffit de renseigner `.env`.
-- Scores Brier / calibration sur des marchés **réellement résolus** : le registre
-  livré est vide (aucune prédiction inventée sans IA). Les branches résolues de
-  l'interface ont été vérifiées avec des données de démonstration temporaires.
-
-## Limites assumées
-
-- Un prix de marché est une probabilité implicite, pas une vérité ; l'IA peut se
-  tromper, mal lire une règle ou surpondérer une actualité.
-- Les sources sont des titres et métadonnées d'articles (pas le texte intégral).
-- Couverture limitée aux marchés binaires les plus actifs de 7 catégories ; les
-  prix extrêmes (< 3 % ou > 97 %) sont écartés.
-- Une résolution est constatée au cycle suivant ; un marché peut rester « en
-  attente » quelque temps après sa clôture.
-- Le stockage est un fichier local (`DATA_DIR`) : sur un hébergement éphémère,
-  montez un volume persistant pour conserver le registre public.
-- Les API publiques de Polymarket peuvent évoluer sans préavis.
-
-## Outil questions-réponses historique
-
-Le CLI et la page `/demander` d'origine sont conservés : posez une question en
-français, l'outil retrouve les marchés Polymarket pertinents et répond avec les
-cotes implicites (sans clé API).
+## Tests and verification status
 
 ```bash
-node src/index.js "Qui sera le président de la France en 2027 ?"
-node src/index.js "Bitcoin au-dessus de 100 000 dollars fin 2026 ?" --json
+npm test                  # 139 offline tests are run; 3 live tests are skipped unless LIVE=1
+LIVE=1 npm run test:live  # 3 tests against the real Polymarket APIs + news
 ```
 
-Options : `--top <n>`, `--pool <n>`, `--json`, `--no-llm`, `--no-color`,
-`--debug`, `--help`. L'outil partage le même client Polymarket, le même `.env`
-et la même résolution DoH que le tableau de bord.
+**Verified live in this environment:**
+
+- Gamma (markets, categories, rules), CLOB (`/book`), Data API
+  (`/v2/prices-history`) and Gamma resolution on a real closed market.
+- Full refresh: 21 real markets (3 per category), CLOB prices, 7-day histories,
+  real move alerts, cache and status.
+- Real news research via Google News RSS.
+- Full flow **real market → real news → OpenAI-compatible client → chained
+  ledger → scores** via `LIVE=1 npm run test:live`, with a **local
+  OpenAI-compatible (stub) server**: the real AI provider was unreachable
+  without a key, so the estimate produced by that test is **not** from a real
+  model.
+- Interface tested in the browser (home, markets, detail + chart, history,
+  alerts, method, mobile 390 px) with no console errors.
+
+**Not verified (to do with your keys):**
+
+- Call to a real LLM provider (OpenAI, OpenRouter, Mistral, Ollama…): no key
+  was present in the environment. The pipeline is ready: just fill in `.env`.
+- Brier / calibration scores on **actually resolved** markets: the shipped
+  ledger is empty (no made-up predictions without AI). The resolved branches of
+  the interface were verified with temporary demo data.
+
+## Known limitations
+
+- A market price is an implied probability, not the truth; the AI can be wrong,
+  misread a rule, or overweight a news item.
+- Sources are article titles and metadata (not full text).
+- Coverage is limited to the most active binary markets in 7 categories;
+  extreme prices (< 3 % or > 97 %) are excluded.
+- A resolution is observed on the next cycle; a market may remain “pending” for
+  some time after closing.
+- Storage is a local file (`DATA_DIR`): on ephemeral hosting, mount a persistent
+  volume to keep the public ledger.
+- Polymarket's public APIs can change without notice.
+
+## Legacy question-answering tool
+
+The original CLI and the `/ask` page are kept: ask a question, and the tool
+finds relevant Polymarket markets and answers with the implied odds (no API key
+needed).
+
+```bash
+node src/index.js "Who will be the president of France in 2027?"
+node src/index.js "Will Bitcoin be above 100,000 dollars by the end of 2026?" --json
+```
+
+Options: `--top <n>`, `--pool <n>`, `--json`, `--no-llm`, `--no-color`,
+`--debug`, `--help`. The tool shares the same Polymarket client, the same `.env`
+and the same DoH resolution as the dashboard.
+
+## Hosting on Cloudflare Workers (Freebuff Sites)
+
+The repository ships a Cloudflare Workers port of the server in
+`src/worker/`, deployed with a D1 database (`DB`) and the static files from
+`public/` (`ASSETS`).
+
+- **Build**: `npm run build:worker` → `dist/worker.js` (esbuild bundle; Node-only
+  modules are stubbed, HTTP uses the runtime `fetch`, storage uses D1).
+- **Storage**: table `ledger` stores one row per hash-chained ledger line;
+  table `kv` stores the cache, alerts, status, AI job and refresh lock.
+- **Background refresh**: runs on demand in `ctx.waitUntil()` when the cache is
+  older than `REFRESH_MINUTES` (triggered by API reads), and via
+  `GET|POST /api/cron` (point an external cron at it every 10 minutes).
+- **Configuration**: set `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` (and
+  optional `LLM_FALLBACK_MODELS`, `LLM_REASONING`) as Worker secrets/variables.
+  Worker defaults keep the catalog lean inside the subrequest budget
+  (`MARKETS_PER_CATEGORY=2`, `MARKETS_LIMIT=14`, `AI_MAX_PER_CYCLE=1`).
+- **Local verification**: `npx wrangler dev` (config in `wrangler.toml`,
+  `run_worker_first = true`).
+- **Deployment manifest**: `sites-manifest.json` (entrypoint, `nodejs_compat`,
+  `dist/worker.js`, `public/`).
+
+On the managed Node deployment (`npm run web`), the local file ledger under
+`DATA_DIR` remains the source of truth.
+
+## License
+
+MIT © [khaledboujel](https://github.com/khaledboujel). See [LICENSE](LICENSE).

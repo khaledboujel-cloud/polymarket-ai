@@ -1,63 +1,64 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Polymarket Predict — L'IA face au marché</title>
+    <title>Polymarket Predict — AI vs the market</title>
     <meta
       name="description"
-      content="Pour chaque marché Polymarket suivi, l'IA estime sa propre probabilité à partir d'actualités, puis la compare au prix du marché. Historique public, Brier score, calibration."
+      content="For every tracked Polymarket market, the AI estimates its own probability from news, then compares it with the market price. Public history, Brier score, calibration."
     />
     <meta name="color-scheme" content="light dark" />
     <link rel="stylesheet" href="/app.css" />
   </head>
   <body>
-    <a class="skip-link" href="#app">Aller au contenu</a>
+    <a class="skip-link" href="#app">Skip to content</a>
 
     <header class="site-header">
       <div class="header-inner">
-        <a class="brand" href="/" aria-label="Polymarket Predict — accueil">
+        <a class="brand" href="/" aria-label="Polymarket Predict — home">
           <span class="brand-dot" aria-hidden="true"></span>
           <span>Polymarket Predict</span>
         </a>
-        <nav class="nav" aria-label="Navigation principale">
-          <a href="/" data-nav="/">Désaccords</a>
-          <a href="/marches" data-nav="/marches">Marchés</a>
-          <a href="/historique" data-nav="/historique">Historique</a>
-          <a href="/alertes" data-nav="/alertes">Alertes</a>
-          <a href="/methodologie" data-nav="/methodologie">Méthode</a>
+        <nav class="nav" aria-label="Main navigation">
+          <a href="/" data-nav="/">Disagreements</a>
+          <a href="/chat" data-nav="/chat">Chat</a>
+          <a href="/markets" data-nav="/markets">Markets</a>
+          <a href="/history" data-nav="/history">History</a>
+          <a href="/alerts" data-nav="/alerts">Alerts</a>
+          <a href="/methodology" data-nav="/methodology">Method</a>
         </nav>
       </div>
       <div class="risk-banner" role="note">
-        <span class="risk-strong">Ce n'est pas un conseil financier.</span>
-        <span>Outil d'information et de recherche — aucun pari, aucun ordre, aucun lien avec Polymarket.</span>
+        <span class="risk-strong">This is not financial advice.</span>
+        <span>Information and research tool — no betting, no orders, no affiliation with Polymarket.</span>
       </div>
     </header>
 
     <main id="app" class="page" tabindex="-1">
       <div class="loading-block" role="status">
         <span class="spinner" aria-hidden="true"></span>
-        <span>Chargement…</span>
+        <span>Loading…</span>
       </div>
     </main>
 
     <footer class="site-footer">
       <div class="footer-inner">
         <p>
-          <strong>Polymarket Predict</strong> — estimations IA à titre informatif uniquement. Ce site ne fournit
-          pas de conseil en investissement et ne permet pas de miser.
+          <strong>Polymarket Predict</strong> — AI estimates for information purposes only. This site does not
+          provide investment advice and does not allow betting.
         </p>
         <p class="footer-links">
-          <a href="/methodologie">Méthodologie &amp; avertissements</a>
-          <a href="https://polymarket.com/tos" target="_blank" rel="noopener noreferrer">Conditions d'utilisation de Polymarket ↗</a>
-          <a href="https://docs.polymarket.com" target="_blank" rel="noopener noreferrer">API publique Polymarket ↗</a>
-          <a href="/demander">Outil questions-réponses</a>
+          <a href="/methodology">Methodology &amp; disclaimers</a>
+          <a href="https://polymarket.com/tos" target="_blank" rel="noopener noreferrer">Polymarket Terms of Use ↗</a>
+          <a href="https://docs.polymarket.com" target="_blank" rel="noopener noreferrer">Polymarket public API ↗</a>
+          <a href="/ask">Question-answering tool</a>
         </p>
       </div>
     </footer>
 
     <noscript>
-      <div class="noscript">Cette application nécessite JavaScript pour afficher les marchés et les graphiques.</div>
+      <div class="noscript">This application requires JavaScript to display markets and charts.</div>
     </noscript>
     <script type="module" src="/app.js"></script>
   </body>

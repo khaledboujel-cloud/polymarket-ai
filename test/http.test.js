@@ -1,7 +1,7 @@
 /**
- * Transport HTTP : le schéma et le port de l'URL doivent être respectés
- * (un modèle local sur :11434 ou :1234), sans rien changer pour les hôtes
- * distants (HTTPS, 443, SNI = nom d'hôte).
+ * HTTP transport: the URL scheme and port must be respected (a local model
+ * on :11434 or :1234), without changing anything for remote hosts (HTTPS,
+ * 443, SNI = hostname).
  */
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -9,7 +9,7 @@ import test from 'node:test';
 
 import { endpointFor, postJson } from '../src/http.js';
 
-test('les hôtes distants gardent HTTPS, le port 443 et leur SNI', () => {
+test('remote hosts keep HTTPS, port 443 and their SNI', () => {
   assert.deepEqual(endpointFor('https://api.openai.com/v1/chat/completions'), {
     secure: true,
     host: 'api.openai.com',
@@ -25,7 +25,7 @@ test('les hôtes distants gardent HTTPS, le port 443 et leur SNI', () => {
   assert.equal(endpointFor('https://api.openai.com:8443/v1').port, 8443);
 });
 
-test('une URL locale explicite garde son schéma et son port', () => {
+test('an explicit local URL keeps its scheme and port', () => {
   assert.deepEqual(endpointFor('http://127.0.0.1:11434/v1'), {
     secure: false,
     host: '127.0.0.1',
@@ -38,11 +38,11 @@ test('une URL locale explicite garde son schéma et son port', () => {
     port: 1234,
     servername: undefined,
   });
-  // Une IP en HTTPS ne doit pas envoyer de SNI (Node le refuse).
+  // An HTTPS IP must not send SNI (Node rejects it).
   assert.equal(endpointFor('https://1.2.3.4/v1').servername, undefined);
 });
 
-test('postJson atteint un stub local en clair sur un port non standard', async () => {
+test('postJson reaches a plain local stub on a non-standard port', async () => {
   const server = createServer((req, res) => {
     const chunks = [];
     req.on('data', (c) => chunks.push(c));

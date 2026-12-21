@@ -1,19 +1,19 @@
 /**
- * Estimation IA d'un marché.
+ * AI market forecast.
  *
- * Le modèle ne voit JAMAIS le prix Polymarket : il forme sa propre
- * probabilité à partir de la question, des règles de résolution, de la date
- * et des sources d'actualité fournies. C'est ce qui rend l'écart avec le
- * marché informatif plutôt qu'un simple ancrage sur le prix.
+ * The model NEVER sees the Polymarket price: it forms its own probability
+ * from the question, resolution rules, date and provided news sources. That
+ * is what makes the gap with the market informative rather than a mere anchor
+ * on the price.
  *
- * La réponse est un JSON strict : probability (0-100), confidence (0-100),
- * summary (français simple), factors, sources (indices des sources citées).
+ * The answer is strict JSON: probability (0-100), confidence (0-100),
+ * summary (plain English), factors, sources (indexes of cited sources).
  */
 import { chat, extractJson, llmConfig } from './llm.js';
 import { researchMarket } from './research.js';
 
 export class LlmNotConfiguredError extends Error {
-  constructor(message = 'Aucun modèle de langage configuré (LLM_API_KEY absent).') {
+  constructor(message = 'No language model configured (LLM_API_KEY missing).') {
     super(message);
     this.name = 'LlmNotConfiguredError';
     this.code = 'LLM_NOT_CONFIGURED';
@@ -29,7 +29,7 @@ export class ForecastParseError extends Error {
   }
 }
 
-/** Informations publiques sur le modèle configuré (jamais la clé). */
+/** Public information about the configured model (never the key). */
 export function llmPublicInfo(env = process.env) {
   const apiKey = env.LLM_API_KEY || env.OPENAI_API_KEY || '';
   const baseUrl = (env.LLM_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
@@ -39,7 +39,7 @@ export function llmPublicInfo(env = process.env) {
   try {
     host = new URL(baseUrl).host;
   } catch {
-    /* baseUrl déjà affichable */
+    /* baseUrl is already displayable */
   }
   return {
     configured: Boolean(apiKey) || isLocal,
@@ -57,7 +57,7 @@ function clampProbability(value) {
     value = cleaned === '' ? NaN : Number(cleaned);
   }
   if (typeof value !== 'number' || !Number.isFinite(value)) return null;
-  if (value > 0 && value < 1) return value * 100; // tolérance fraction -> %
+  if (value > 0 && value < 1) return value * 100; // tolerate fraction → %
   if (value < 0 || value > 100) return null;
   return value;
 }
@@ -71,29 +71,29 @@ function clampConfidence(value) {
 }
 
 /**
- * Valide et normalise la réponse JSON du modèle.
+ * Validate and normalize the model's JSON response.
  * @returns {{aiProbability: number, confidence: number, rationale: string,
  *   factors: string[], usedSourceIndexes: number[]}}
  */
 export function parseForecast(text) {
   const data = extractJson(text);
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
-    throw new ForecastParseError('Réponse du modèle illisible (JSON attendu).', text);
+    throw new ForecastParseError('Model response unreadable (JSON expected).', text);
   }
-  const rawProbability = data.probability ?? data.probabilite ?? data.probability_pct;
+  const rawProbability = data.probability ?? data.probability_pct;
   const probability = clampProbability(rawProbability);
   if (probability === null) {
-    throw new ForecastParseError('Probabilité absente ou invalide (0 à 100 attendu).', text);
+    throw new ForecastParseError('Probability missing or invalid (0 to 100 expected).', text);
   }
-  const confidenceRaw = clampConfidence(data.confidence ?? data.confiance);
+  const confidenceRaw = clampConfidence(data.confidence);
   const confidence = confidenceRaw === null ? null : confidenceRaw;
-  const rationale = String(data.summary ?? data.rationale ?? data.explication ?? '')
+  const rationale = String(data.summary ?? data.rationale ?? '')
     .replace(/\s+/g, ' ')
     .trim();
   if (!rationale) {
-    throw new ForecastParseError('Explication absente de la réponse du modèle.', text);
+    throw new ForecastParseError('Explanation missing from model response.', text);
   }
-  const factors = (Array.isArray(data.factors) ? data.factors : Array.isArray(data.facteurs) ? data.facteurs : [])
+  const factors = (Array.isArray(data.factors) ? data.factors : [])
     .map((f) => String(f).trim())
     .filter(Boolean)
     .slice(0, 5);
@@ -111,51 +111,51 @@ export function parseForecast(text) {
 }
 
 function describeSource(source, index) {
-  const date = source.publishedAt ? source.publishedAt.slice(0, 10) : 'date inconnue';
+  const date = source.publishedAt ? source.publishedAt.slice(0, 10) : 'unknown date';
   return `[${index}] ${source.title}${source.source ? ` — ${source.source}` : ''} (${date})`;
 }
 
 export function buildForecastPrompt(market, research, { now = new Date() } = {}) {
-  const label = market.isYesNo ? 'OUI' : market.outcomeLabel;
-  const other = market.isYesNo ? 'NON' : market.otherOutcomeLabel;
+  const label = market.isYesNo ? 'YES' : market.outcomeLabel;
+  const other = market.isYesNo ? 'NO' : market.otherOutcomeLabel;
   const rules = String(market.description || market.rulesSnippet || '').replace(/\s+/g, ' ').trim().slice(0, 1600);
   const sources = research.sources || [];
   const today = now.toISOString().slice(0, 10);
 
   const system = [
-    'Tu es un analyste de marchés de prédiction. Tu dois estimer ta PROPRE probabilité qu\'un événement se produise,',
-    'de façon indépendante : le prix du marché ne t\'est pas communiqué et tu ne dois pas essayer de le deviner.',
-    'Règles absolues :',
-    '- Appuie-toi sur les règles de résolution et sur les sources d\'actualité fournies. N\'invente aucun fait, aucun chiffre, aucune source.',
-    '- Si les sources sont insuffisantes ou contradictoires, baisse ta confiance (confidence) en conséquence.',
-    '- Cite dans "sources" les numéros des sources que tu as réellement utilisées (tableau d\'entiers, ex. [1, 3]).',
-    '- "summary" est une explication courte (2 à 3 phrases) en français simple, compréhensible par tous.',
-    '- "factors" contient 2 à 4 facteurs clés très courts, en français.',
-    '- Aucun conseil financier, aucune mention de pari.',
-    '- Réponds UNIQUEMENT par un objet JSON valide, sans texte autour ni bloc markdown, au format exact :',
-    '{"probability": <nombre entre 0 et 100>, "confidence": <entier entre 0 et 100>, "summary": "<texte>", "factors": ["<facteur>"], "sources": [<indices>]}',
-    '- "probability" est la probabilité que l\'issue demandée se réalise, en pourcentage entre 0 et 100 (pas une fraction).',
-    '- "confidence" mesure ta certitude dans cette estimation (0 = hasard total, 100 = certitude quasi totale).',
+    'You are a prediction-market analyst. You must estimate your OWN probability that an event occurs,',
+    'independently: the market price is not given to you and you must not try to guess it.',
+    'Absolute rules:',
+    '- Rely on the resolution rules and on the provided news sources. Do not invent any fact, figure, or source.',
+    '- If sources are insufficient or contradictory, lower your confidence accordingly.',
+    '- In "sources", cite the numbers of the sources you actually used (array of integers, e.g. [1, 3]).',
+    '- "summary" is a short explanation (2 to 3 sentences) in plain English, understandable by anyone.',
+    '- "factors" contains 2 to 4 very short key factors, in English.',
+    '- No financial advice, no mention of betting.',
+    '- Answer ONLY with a valid JSON object, with no surrounding text or markdown block, in this exact format:',
+    '{"probability": <number between 0 and 100>, "confidence": <integer between 0 and 100>, "summary": "<text>", "factors": ["<factor>"], "sources": [<indexes>]}',
+    '- "probability" is the probability that the requested outcome occurs, as a percentage between 0 and 100 (not a fraction).',
+    '- "confidence" measures your certainty in this estimate (0 = complete chance, 100 = near certainty).',
   ].join('\n');
 
   const userLines = [
-    `DATE DU JOUR : ${today}`,
-    `QUESTION DU MARCHÉ : ${market.question}`,
-    `ISSUE À ESTIMER : « ${label} » se réalise (l'autre issue est « ${other} »).`,
-    market.endDate ? `DATE DE RÉSOLUTION PRÉVUE : ${market.endDate}` : 'DATE DE RÉSOLUTION : inconnue',
-    rules ? `RÈGLES DE RÉSOLUTION : ${rules}` : 'RÈGLES DE RÉSOLUTION : non fournies.',
+    `TODAY'S DATE: ${today}`,
+    `MARKET QUESTION: ${market.question}`,
+    `OUTCOME TO ESTIMATE: "${label}" happens (the other outcome is "${other}").`,
+    market.endDate ? `EXPECTED RESOLUTION DATE: ${market.endDate}` : 'RESOLUTION DATE: unknown',
+    rules ? `RESOLUTION RULES: ${rules}` : 'RESOLUTION RULES: not provided.',
     '',
     sources.length
-      ? `SOURCES D'ACTUALITÉ (${sources.length}) :\n${sources.map((source, i) => describeSource(source, i + 1)).join('\n')}`
-      : 'SOURCES D\'ACTUALITÉ : aucune source trouvée. Appuie-toi sur tes connaissances générales et baisse ta confiance.',
+      ? `NEWS SOURCES (${sources.length}):\n${sources.map((source, i) => describeSource(source, i + 1)).join('\n')}`
+      : 'NEWS SOURCES: no source found. Rely on your general knowledge and lower your confidence.',
     '',
-    'Donne ton estimation au format JSON demandé.',
+    'Give your estimate in the requested JSON format.',
   ];
 
   return { system, user: userLines.join('\n') };
 }
 
-/** Associe les indices cités aux sources réellement trouvées. */
+/** Resolve cited indexes to the sources actually found. */
 export function resolveUsedSources(indexes, sources) {
   const out = [];
   const seen = new Set();
@@ -174,8 +174,8 @@ export function resolveUsedSources(indexes, sources) {
 }
 
 /**
- * Estime un marché : recherche web puis appel LLM (avec une seconde tentative
- * si la réponse n'est pas un JSON exploitable).
+ * Forecast a market: web research then LLM call (with a second attempt if the
+ * answer is not usable JSON).
  */
 export async function forecastMarket(market, { now = new Date(), deps = {}, research = null, maxAttempts = 2 } = {}) {
   const info = llmPublicInfo();
@@ -190,14 +190,16 @@ export async function forecastMarket(market, { now = new Date(), deps = {}, rese
     const user =
       attempt === 0
         ? prompt.user
-        : `${prompt.user}\n\nTa réponse précédente était invalide (${lastError?.message || 'format'}). ` +
-          'Réponds uniquement par un objet JSON valide, sans texte ni markdown.';
+        : `${prompt.user}\n\nYour previous answer was invalid (${lastError?.message || 'format'}). ` +
+          'Answer only with a valid JSON object, with no text or markdown.';
     try {
       const text = await api.chat({
         system: prompt.system,
         user,
         temperature: 0.2,
-        maxTokens: 700,
+        // Margin for reasoning models used as fallback: reasoning tokens count
+        // toward max_tokens before the JSON answer.
+        maxTokens: 1200,
         timeoutMs: 90_000,
       });
       const parsed = parseForecast(text);
@@ -216,20 +218,20 @@ export async function forecastMarket(market, { now = new Date(), deps = {}, rese
           query: res.query,
           count: (res.sources || []).length,
           ok: res.ok !== false,
-          error: res.ok === false ? res.error || 'recherche indisponible' : null,
+          error: res.ok === false ? res.error || 'search unavailable' : null,
         },
         estimatedAt: new Date().toISOString(),
       };
     } catch (err) {
       lastError = err;
-      if (!(err instanceof ForecastParseError)) break; // erreur réseau/modèle : inutile d'insister
+      if (!(err instanceof ForecastParseError)) break; // network/model error: no point retrying
     }
   }
 
-  throw lastError || new ForecastParseError('Réponse du modèle invalide.');
+  throw lastError || new ForecastParseError('Invalid model response.');
 }
 
-/** Le pipeline IA peut-il tourner ? (clé ou endpoint local) */
+/** Can the AI pipeline run? (key or local endpoint) */
 export function isAiConfigured() {
   return llmConfig().enabled;
 }

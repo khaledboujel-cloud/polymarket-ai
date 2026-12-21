@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Polymarket Predict — the market's answer</title>
+    <meta
+      name="description"
+      content="Ask a prediction question in English: the answer is read from live Polymarket markets, with sources."
+    />
+    <link rel="stylesheet" href="/ask/app.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="masthead">
+        <p class="brand"><span class="dot" aria-hidden="true"></span>Polymarket Predict · question-answering tool</p>
+        <h1>What is going to happen?</h1>
+        <p class="lede">
+          Ask a prediction question in English. The answer is read from live Polymarket
+          markets — implied probability, cited markets, limits.
+        </p>
+      </header>
+
+      <main>
+        <form id="ask" class="ask" novalidate>
+          <label class="sr-only" for="q">Your question</label>
+          <div class="field">
+            <input
+              id="q"
+              name="q"
+              type="text"
+              maxlength="__MAX_QUESTION__"
+              placeholder="e.g. Who will be the president of France in 2027?"
+              autocomplete="off"
+              spellcheck="false"
+              required
+              autofocus
+            />
+            <button type="submit" id="submit">Ask</button>
+          </div>
+          <div class="examples">
+            <span class="examples-label">Examples:</span>
+            <button type="button" class="chip" data-q="Who will be the president of France in 2027?">
+              French presidential election
+            </button>
+            <button type="button" class="chip" data-q="Will Bitcoin be above 100,000 dollars by the end of 2026?">
+              Bitcoin $100,000
+            </button>
+            <button type="button" class="chip" data-q="Will the price of bread go up?">
+              Off-topic question
+            </button>
+          </div>
+        </form>
+
+        <section id="loading" class="state loading" hidden aria-live="polite">
+          <span class="spinner" aria-hidden="true"></span>
+          <span class="state-text">
+            <strong>Querying Polymarket…</strong>
+            <span>markets, prices and resolution rules</span>
+          </span>
+        </section>
+
+        <section id="error" class="state error" hidden role="alert">
+          <strong>The answer could not be retrieved.</strong>
+          <p id="error-message"></p>
+          <pre id="error-hint" hidden></pre>
+        </section>
+
+        <section id="result" class="result" hidden aria-live="polite">
+          <div class="result-head">
+            <span id="badge" class="badge"></span>
+            <span id="asked" class="asked"></span>
+          </div>
+          <pre id="answer" class="answer"></pre>
+          <p class="note">
+            Same output as the CLI
+            (<code>node src/index.js "…"</code>), including Polymarket links.
+          </p>
+        </section>
+      </main>
+
+      <footer class="foot">
+        <span>Gamma + CLOB · public data · no key required</span>
+        <span>A market price is not a prediction.</span>
+      </footer>
+    </div>
+
+    <script type="module" src="/ask/app.js"></script>
+  </body>
+</html>

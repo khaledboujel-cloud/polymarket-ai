@@ -1,6 +1,6 @@
 /**
- * Catalogue suivi : éligibilité, sélection par catégorie, normalisation,
- * enrichissement CLOB/historique et calcul de variation 24 h.
+ * Tracked catalog: eligibility, per-category selection, normalization,
+ * CLOB/history enrichment and 24h change calculation.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -41,10 +41,10 @@ function rawMarket(overrides = {}) {
   };
 }
 
-const POLITICS = { slug: 'politique', label: 'Politique', tag: 'politics' };
+const POLITICS = { slug: 'politics', label: 'Politics', tag: 'politics' };
 const CRYPTO = { slug: 'crypto', label: 'Crypto', tag: 'crypto' };
 
-test('éligibilité : binaire, ouvert, futur, liquide et prix non extrême', () => {
+test('eligibility: binary, open, future, liquid and non-extreme price', () => {
   assert.equal(isTrackedCandidate(rawMarket(), NOW), true);
   assert.equal(isTrackedCandidate(rawMarket({ closed: true }), NOW), false);
   assert.equal(isTrackedCandidate(rawMarket({ active: false }), NOW), false);
@@ -58,13 +58,13 @@ test('éligibilité : binaire, ouvert, futur, liquide et prix non extrême', () 
   assert.equal(isTrackedCandidate(null, NOW), false);
 });
 
-test('l’issue suivie est « Yes » si présent, sinon la première', () => {
+test('the tracked outcome is "Yes" if present, otherwise the first', () => {
   assert.equal(pickOutcomeIndex(['Yes', 'No']), 0);
   assert.equal(pickOutcomeIndex(['No', 'Yes']), 1);
   assert.equal(pickOutcomeIndex(['Bengals', 'Panthers']), 0);
 });
 
-test('sélection : un marché par événement, plafond par catégorie, dédoublonnage', () => {
+test('selection: one market per event, per-category cap, deduplication', () => {
   const event1 = {
     id: 'e1',
     title: 'Event 1',
@@ -95,9 +95,9 @@ test('sélection : un marché par événement, plafond par catégorie, dédoublo
   assert.deepEqual(
     selected.map((s) => s.raw.id),
     ['B', 'C', 'D'],
-    'B gagne la place de son événement, C complète la politique, D vient du crypto sans doublon',
+    'B wins its event slot, C completes politics, D comes from crypto without duplicates',
   );
-  assert.equal(selected[0].category.slug, 'politique');
+  assert.equal(selected[0].category.slug, 'politics');
 
   const limited = selectTrackedMarkets([{ category: POLITICS, events: [event1, event2] }], {
     perCategory: 1,
@@ -107,7 +107,7 @@ test('sélection : un marché par événement, plafond par catégorie, dédoublo
   assert.deepEqual(limited.map((s) => s.raw.id), ['B']);
 });
 
-test('normalisation : OUI/NON, ordre inversé et marchés à deux noms', () => {
+test('normalization: YES/NO, reversed order and two-name markets', () => {
   const event = { id: 'e1', title: 'Event', slug: 'event-slug', tags: [{ slug: 'politics' }] };
   const yes = normalizeTrackedMarket(rawMarket(), event, POLITICS, NOW);
   assert.equal(yes.id, '100');
@@ -118,7 +118,7 @@ test('normalisation : OUI/NON, ordre inversé et marchés à deux noms', () => {
   assert.equal(yes.priceSource, 'gamma');
   assert.equal(yes.url, 'https://polymarket.com/market/will-x-happen');
   assert.equal(yes.eventTitle, 'Event');
-  assert.deepEqual(yes.category, { slug: 'politique', label: 'Politique', tag: 'politics' });
+  assert.deepEqual(yes.category, { slug: 'politics', label: 'Politics', tag: 'politics' });
   assert.deepEqual(yes.tags, ['politics']);
 
   const reversed = normalizeTrackedMarket(
@@ -145,11 +145,11 @@ test('normalisation : OUI/NON, ordre inversé et marchés à deux noms', () => {
   assert.equal(teams.outcomeIndex, 0);
 });
 
-test('variation 24 h : base au plus proche de −24 h, sinon historique court', () => {
+test('24h change: base closest to −24h, otherwise short history', () => {
   const dense = {
     points: [
       { t: 1000, p: 0.3 },
-      { t: 1000 + 24 * 3600 - 600, p: 0.4 }, // ~24 h 10 min avant le dernier point
+      { t: 1000 + 24 * 3600 - 600, p: 0.4 }, // ~24 h 10 min before the last point
       { t: 1000 + 36 * 3600, p: 0.5 },
       { t: 1000 + 48 * 3600, p: 0.55 },
     ],
@@ -167,13 +167,13 @@ test('variation 24 h : base au plus proche de −24 h, sinon historique court', 
     ],
   };
   const shortChange = computeHistoryChange(short, 0.5);
-  assert.equal(shortChange.basis, 'historique');
+  assert.equal(shortChange.basis, 'history');
   assert.ok(Math.abs(shortChange.change - 0.1) < 1e-9);
   assert.equal(shortChange.spanHours, 2);
   assert.equal(computeHistoryChange(null, 0.5), null);
 });
 
-test('applyLiveData : le carnet CLOB prime, puis le midpoint, puis Gamma', () => {
+test('applyLiveData: CLOB book wins, then midpoint, then Gamma', () => {
   const event = { id: 'e1', title: 'Event', slug: 'event' };
   const base = () => normalizeTrackedMarket(rawMarket(), event, POLITICS, NOW);
 
@@ -202,7 +202,7 @@ test('applyLiveData : le carnet CLOB prime, puis le midpoint, puis Gamma', () =>
   applyLiveData(withMid, { midpoint: 0.47 }, NOW);
   assert.equal(withMid.price, 0.47);
   assert.equal(withMid.priceSource, 'clob-midpoint');
-  assert.equal(withMid.bestBid, 0.44, 'les valeurs Gamma servent de repli pour la fourchette');
+  assert.equal(withMid.bestBid, 0.44, 'Gamma values serve as fallback for the bid/ask range');
 
   const noLive = base();
   applyLiveData(noLive, {}, NOW);
@@ -225,7 +225,7 @@ test('applyLiveData : le carnet CLOB prime, puis le midpoint, puis Gamma', () =>
   assert.equal(withHistory.historyUpdatedAt, '2026-12-20T11:55:00.000Z');
 });
 
-test('downsampleHistory réduit sans perdre les extrémités', () => {
+test('downsampleHistory shrinks without losing the endpoints', () => {
   const points = Array.from({ length: 2016 }, (_, i) => ({ t: i * 300, p: i / 2016 }));
   const compact = downsampleHistory({ points, interval: '1w' }, 240);
   assert.equal(compact.points.length, 240);
@@ -235,7 +235,7 @@ test('downsampleHistory réduit sans perdre les extrémités', () => {
   assert.equal(downsampleHistory({ points: points.slice(0, 10) }, 240).points.length, 10);
 });
 
-test('fetchTrackedMarkets : enrichit, réutilise l’historique récent et isole les pannes', async () => {
+test('fetchTrackedMarkets: enriches, reuses recent history and isolates failures', async () => {
   const eventsByTag = {
     politics: [
       {
@@ -290,9 +290,9 @@ test('fetchTrackedMarkets : enrichit, réutilise l’historique récent et isole
   assert.equal(result.errors.length, 0);
   assert.equal(historyCalls, 2);
   assert.equal(result.markets[0].priceSource, 'clob-book');
-  assert.equal(result.categories.find((c) => c.slug === 'politique').count, 1);
+  assert.equal(result.categories.find((c) => c.slug === 'politics').count, 1);
 
-  // Deuxième passage 5 min plus tard : l'historique récent est réutilisé.
+  // Second pass 5 min later: recent history is reused.
   const again = await fetchTrackedMarkets({
     categories: [POLITICS, CRYPTO],
     perCategory: 1,
@@ -302,9 +302,9 @@ test('fetchTrackedMarkets : enrichit, réutilise l’historique récent et isole
     deps,
   });
   assert.equal(again.markets.length, 2);
-  assert.equal(historyCalls, 2, 'aucun nouvel appel d’historique avant 30 min');
+  assert.equal(historyCalls, 2, 'no new history call before 30 min');
 
-  // Une catégorie en panne n'empêche pas les autres de remonter.
+  // A failing category does not prevent the others from loading.
   const partial = await fetchTrackedMarkets({
     categories: [POLITICS, CRYPTO],
     perCategory: 1,
@@ -313,16 +313,16 @@ test('fetchTrackedMarkets : enrichit, réutilise l’historique récent et isole
     deps: {
       ...deps,
       fetchCategoryEvents: async (tag) => {
-        if (tag === 'politics') throw new Error('Gamma indisponible');
+        if (tag === 'politics') throw new Error('Gamma unavailable');
         return eventsByTag[tag];
       },
     },
   });
   assert.equal(partial.markets.length, 1);
   assert.equal(partial.errors.length, 1);
-  assert.match(partial.errors[0].message, /Gamma indisponible/);
+  assert.match(partial.errors[0].message, /Gamma unavailable/);
 
-  // Toutes les catégories en panne : l'erreur remonte.
+  // All categories failing: the error propagates.
   await assert.rejects(
     () =>
       fetchTrackedMarkets({
@@ -331,10 +331,10 @@ test('fetchTrackedMarkets : enrichit, réutilise l’historique récent et isole
         deps: {
           ...deps,
           fetchCategoryEvents: async () => {
-            throw new Error('réseau coupé');
+            throw new Error('network down');
           },
         },
       }),
-    /réseau coupé/,
+    /network down/,
   );
 });

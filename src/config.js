@@ -1,20 +1,30 @@
 /**
- * Réglages du produit, lus à l'appel (jamais figés à l'import) pour que les
- * tests et le CLI puissent les surcharger sans redémarrer le processus.
+ * Product settings, read at call time (never frozen at import) so tests and
+ * the CLI can override them without restarting the process.
  */
 import { fileURLToPath } from 'node:url';
 
 export const CATEGORIES = Object.freeze([
-  { slug: 'politique', label: 'Politique', tag: 'politics' },
+  { slug: 'politics', label: 'Politics', tag: 'politics' },
   { slug: 'crypto', label: 'Crypto', tag: 'crypto' },
-  { slug: 'sport', label: 'Sport', tag: 'sports' },
-  { slug: 'economie', label: 'Économie', tag: 'economy' },
+  { slug: 'sports', label: 'Sports', tag: 'sports' },
+  { slug: 'economy', label: 'Economy', tag: 'economy' },
   { slug: 'tech', label: 'Tech', tag: 'tech' },
-  { slug: 'monde', label: 'Monde', tag: 'world' },
-  { slug: 'societe', label: 'Société', tag: 'pop-culture' },
+  { slug: 'world', label: 'World', tag: 'world' },
+  { slug: 'society', label: 'Society', tag: 'pop-culture' },
 ]);
 
-const ROOT = fileURLToPath(new URL('..', import.meta.url));
+let ROOT = null;
+function projectRoot() {
+  if (ROOT !== null) return ROOT;
+  try {
+    ROOT = fileURLToPath(new URL('..', import.meta.url));
+  } catch {
+    // Runtime without a file:// module URL (Cloudflare Workers).
+    ROOT = typeof process !== 'undefined' && typeof process.cwd === 'function' ? `${process.cwd()}/` : '/';
+  }
+  return ROOT;
+}
 
 function intEnv(name, fallback, [min, max]) {
   const raw = process.env[name];
@@ -33,7 +43,7 @@ function floatEnv(name, fallback, [min, max]) {
 }
 
 export function dataDir() {
-  return process.env.DATA_DIR ? process.env.DATA_DIR : `${ROOT}data`;
+  return process.env.DATA_DIR ? process.env.DATA_DIR : `${projectRoot()}data`;
 }
 
 export function refreshMinutes() {
@@ -65,7 +75,7 @@ export function aiMaxPerMarketHours() {
 }
 
 export function aiReestimateMovePoints() {
-  // En points de probabilité (0.07 = 7 pts).
+  // In probability points (0.07 = 7 pts).
   return floatEnv('AI_REESTIMATE_MOVE_POINTS', 0.07, [0.01, 0.5]);
 }
 
@@ -95,7 +105,7 @@ export function newsProvider() {
   return 'auto';
 }
 
-/** Vue publique des réglages (sans secret), exposée par /api/status. */
+/** Public view of settings (no secrets), exposed by /api/status. */
 export function publicSettings() {
   return {
     refreshMinutes: refreshMinutes(),

@@ -1,6 +1,6 @@
 /**
- * Tests de bout en bout contre les vraies API Polymarket (et la recherche
- * d'actualités). Ignorés par défaut : LIVE=1 node --test test/live.test.js
+ * End-to-end tests against the real Polymarket APIs (and news research).
+ * Skipped by default: LIVE=1 node --test test/live.test.js
  */
 import assert from 'node:assert/strict';
 import { createServer as createHttpServer } from 'node:http';
@@ -19,8 +19,8 @@ import { scorePredictions } from '../src/scoring.js';
 
 const live = process.env.LIVE === '1';
 
-test('récupération live : la présidentielle française est reconnue', { skip: !live && 'LIVE=1 non défini' }, async () => {
-  const result = await retrieve('Qui sera le président de la France en 2027 ?', { top: 5 });
+test('live retrieval: the French presidential election is recognized', { skip: !live && 'LIVE=1 not set' }, async () => {
+  const result = await retrieve('Who will be the president of France in 2027?', { top: 5 });
 
   assert.ok(result.markets.length > 0);
   assert.ok(result.stats.usableCandidates > 50);
@@ -31,26 +31,26 @@ test('récupération live : la présidentielle française est reconnue', { skip:
   assert.ok(brief.field.leader.probability > 0);
   assert.ok(brief.field.count >= 3);
 
-  // Les prix viennent du CLOB (midpoint) pour les marchés affichés.
+  // Prices come from CLOB (midpoint) for displayed markets.
   assert.ok(result.markets.some((m) => m.quote?.source === 'clob'));
 });
 
-test('catalogue live : marchés suivis, carnet CLOB et historique Data API', { skip: !live && 'LIVE=1 non défini' }, async () => {
+test('live catalog: tracked markets, CLOB order book and Data API history', { skip: !live && 'LIVE=1 not set' }, async () => {
   const result = await fetchTrackedMarkets({ perCategory: 1, limit: 4 });
 
-  assert.ok(result.markets.length >= 1, 'au moins un marché suivi');
-  assert.ok(result.errors.length < 7, 'les catégories ne doivent pas toutes échouer');
+  assert.ok(result.markets.length >= 1, 'at least one tracked market');
+  assert.ok(result.errors.length < 7, 'not all categories should fail');
 
   const market = result.markets[0];
   assert.ok(market.question.length > 5);
   assert.ok(market.url.startsWith('https://polymarket.com/market/'));
   assert.ok(market.price > 0 && market.price < 1);
   assert.ok(['clob-book', 'clob-midpoint', 'gamma'].includes(market.priceSource));
-  assert.ok(market.history && market.history.points.length >= 2, 'historique Data API présent');
+  assert.ok(market.history && market.history.points.length >= 2, 'Data API history present');
   assert.ok(market.endDate && Date.parse(market.endDate) > Date.now());
   assert.ok(result.markets.every((m) => m.category && m.category.slug));
 
-  // La recherche d'actualités réelle répond (sans clé : Google Actualités RSS).
+  // Real news research answers (no key: Google News RSS).
   const research = await researchMarket(market, { limit: 3 });
   assert.equal(research.providerLabel.length > 0, true);
   assert.equal(typeof research.ok, 'boolean');
@@ -64,13 +64,13 @@ test('catalogue live : marchés suivis, carnet CLOB et historique Data API', { s
 });
 
 test(
-  'parcours réel : marché Polymarket + actualités + pipeline IA (stub OpenAI local) → registre',
-  { skip: !live && 'LIVE=1 non défini' },
+  'real flow: Polymarket market + news + AI pipeline (local OpenAI stub) → ledger',
+  { skip: !live && 'LIVE=1 not set' },
   async () => {
-    // Le fournisseur IA manque dans cet environnement : on vérifie tout le
-    // chemin réel (Polymarket, CLOB, Data API, Google Actualités, client HTTP
-    // OpenAI-compatible, registre, scoring) en branchant un serveur local
-    // compatible OpenAI. Ce n'est PAS une estimation d'un vrai modèle.
+    // The AI provider is missing in this environment: we verify the whole
+    // real path (Polymarket, CLOB, Data API, Google News, OpenAI-compatible
+    // HTTP client, ledger, scoring) by plugging in a local OpenAI-compatible
+    // server. This is NOT an estimate from a real model.
     const dir = mkdtempSync(path.join(tmpdir(), 'pm-live-'));
     const received = [];
     const stub = createHttpServer((req, res) => {
@@ -83,8 +83,8 @@ test(
         const content = JSON.stringify({
           probability: 57,
           confidence: 61,
-          summary: 'Estimation de test fondée sur les titres d’actualité fournis.',
-          factors: ['Actualité récente', 'Incertitude résiduelle'],
+          summary: 'Test estimate based on the provided news headlines.',
+          factors: ['Recent news', 'Residual uncertainty'],
           sources: userMessage.includes('[1]') ? [1] : [],
         });
         res.writeHead(200, { 'content-type': 'application/json' });
@@ -113,15 +113,15 @@ test(
 
     try {
       const summary = await runRefresh({ dir, mode: 'ai', now: Date.now() });
-      assert.equal(summary.predictions, 1, `erreurs : ${JSON.stringify(summary.errors)}`);
+      assert.equal(summary.predictions, 1, `errors: ${JSON.stringify(summary.errors)}`);
       assert.equal(summary.markets, 2);
 
-      assert.equal(received.length, 1, 'un seul appel au fournisseur IA');
+      assert.equal(received.length, 1, 'a single call to the AI provider');
       assert.equal(received[0].url, '/v1/chat/completions');
       assert.equal(received[0].payload.model, 'stub-live');
       const prompt = received[0].payload.messages.map((m) => m.content).join('\n');
-      assert.match(prompt, /QUESTION DU MARCHÉ/);
-      assert.match(prompt, /SOURCES D'ACTUALITÉ|aucune source trouvée/);
+      assert.match(prompt, /MARKET QUESTION/);
+      assert.match(prompt, /NEWS SOURCES|no source found/);
 
       const ledger = readLedger(ledgerFile(dir));
       assert.equal(ledger.integrity.valid, true);
@@ -137,7 +137,7 @@ test(
       assert.ok(p.snapshot && p.snapshot.price > 0);
       assert.equal(p.research.ok, true, JSON.stringify(p.research));
       if (p.research.count > 0) {
-        assert.ok(p.sources.length >= 1, 'au moins une source citée et résolue');
+        assert.ok(p.sources.length >= 1, 'at least one cited and resolved source');
         assert.match(p.sources[0].url, /^https?:\/\//);
       }
 

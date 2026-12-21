@@ -1,6 +1,6 @@
 /**
- * Le contrat partagé CLI ⇄ web : un seul propriétaire pour .env, les défauts
- * et l'ordre du pipeline. Aucun test ici n'appelle Polymarket.
+ * Shared CLI ⇄ web contract: a single owner for .env, defaults and pipeline
+ * order. No test here calls Polymarket.
  */
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
@@ -13,13 +13,13 @@ import { DEFAULTS, askQuestion, loadDotEnv, resolveOptions } from '../src/engine
 
 function stubs({ fail = false } = {}) {
   const calls = { retrieve: [], compose: [], render: [] };
-  const brief = { question: 'Q test', kind: 'none', headline: 'rien' };
+  const brief = { question: 'Test Q', kind: 'none', headline: 'nothing' };
   return {
     calls,
     deps: {
       retrieve: async (question, options) => {
         calls.retrieve.push({ question, options });
-        if (fail) throw new Error('réseau coupé');
+        if (fail) throw new Error('network down');
         return { query: question, markets: [] };
       },
       composeAnswer: async (result, options) => {
@@ -28,27 +28,27 @@ function stubs({ fail = false } = {}) {
       },
       renderBrief: (b, options) => {
         calls.render.push({ brief: b, options });
-        return 'TEXTE';
+        return 'TEXT';
       },
     },
   };
 }
 
-test('les défauts du produit sont posés une seule fois et passés au pipeline', async () => {
+test('product defaults are set once and passed to the pipeline', async () => {
   assert.deepEqual(DEFAULTS, { top: 6, poolPages: 2, useLlm: true });
 
   const { calls, deps } = stubs();
-  const out = await askQuestion('Qui gagne ?', { deps });
+  const out = await askQuestion('Who wins?', { deps });
 
   assert.equal(calls.retrieve[0].options.top, 6);
   assert.equal(calls.retrieve[0].options.poolPages, 2);
   assert.equal(calls.compose[0].options.useLlm, true);
-  assert.equal(out.text, 'TEXTE');
-  assert.equal(out.question, 'Q test');
+  assert.equal(out.text, 'TEXT');
+  assert.equal(out.question, 'Test Q');
   assert.equal(out.kind, 'none');
 });
 
-test('les options du CLI traversent sans être redéfinies ailleurs', async () => {
+test('CLI options pass through without being redefined elsewhere', async () => {
   const { calls, deps } = stubs();
   await askQuestion('Q', { deps, top: '8', poolPages: '3', useLlm: false, color: true });
 
@@ -61,21 +61,21 @@ test('les options du CLI traversent sans être redéfinies ailleurs', async () =
   assert.deepEqual(resolveOptions({ top: 'abc', poolPages: 'x' }), { top: 6, poolPages: 2, useLlm: true });
 });
 
-test('une erreur du pipeline remonte telle quelle à l’appelant', async () => {
+test('a pipeline error propagates as-is to the caller', async () => {
   const { deps } = stubs({ fail: true });
-  await assert.rejects(() => askQuestion('Q', { deps }), /réseau coupé/);
+  await assert.rejects(() => askQuestion('Q', { deps }), /network down/);
 });
 
-test('loadDotEnv lit un fichier sans écraser l’environnement existant', () => {
+test('loadDotEnv reads a file without overriding the existing environment', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'pm-env-'));
   const file = path.join(dir, '.env');
-  process.env.PM_TEST_KEEP = 'déjà-là';
+  process.env.PM_TEST_KEEP = 'already-there';
   delete process.env.PM_TEST_NEW;
   try {
-    writeFileSync(file, '# commentaire\nPM_TEST_NEW="valeur"\nPM_TEST_KEEP=écrasé\nligne-sans-égal\n');
+    writeFileSync(file, '# comment\nPM_TEST_NEW="value"\nPM_TEST_KEEP=overwritten\nline-without-equals\n');
     assert.equal(loadDotEnv(file), true);
-    assert.equal(process.env.PM_TEST_NEW, 'valeur');
-    assert.equal(process.env.PM_TEST_KEEP, 'déjà-là');
+    assert.equal(process.env.PM_TEST_NEW, 'value');
+    assert.equal(process.env.PM_TEST_KEEP, 'already-there');
     assert.equal(loadDotEnv(path.join(dir, 'absent.env')), false);
   } finally {
     delete process.env.PM_TEST_NEW;
@@ -84,10 +84,10 @@ test('loadDotEnv lit un fichier sans écraser l’environnement existant', () =>
   }
 });
 
-test('CLI et serveur passent par l’engine, sans réimporter le pipeline', () => {
+test('CLI and server go through the engine, without reimporting the pipeline', () => {
   for (const entry of ['src/index.js', 'src/server.js']) {
     const source = readFileSync(new URL(`../${entry}`, import.meta.url), 'utf8');
-    assert.match(source, /from '\.\/engine\.js'/, `${entry} doit importer l’engine`);
-    assert.doesNotMatch(source, /from '\.\/(retrieve|answer|render)\.js'/, `${entry} ne doit pas refaire le pipeline`);
+    assert.match(source, /from '\.\/engine\.js'/, `${entry} must import the engine`);
+    assert.doesNotMatch(source, /from '\.\/(retrieve|answer|render)\.js'/, `${entry} must not redo the pipeline`);
   }
 });

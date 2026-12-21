@@ -1,9 +1,9 @@
 /**
- * Utilitaires texte : normalisation, tokenisation, nombres, trigrammes.
- * Aucune dépendance externe — le but est d'être prévisible et testable.
+ * Text utilities: normalization, tokenization, numbers, trigrams.
+ * No external dependency — the goal is to stay predictable and testable.
  */
 
-/** Minuscules sans accents, pour comparer FR et EN sans surprise. */
+/** Lowercase without accents, for predictable comparisons. */
 export function fold(input) {
   return String(input ?? '')
     .normalize('NFD')
@@ -11,46 +11,35 @@ export function fold(input) {
     .toLowerCase();
 }
 
-/** Mots-outils FR + EN : ils n'apportent aucune information de sens. */
+/** English stopwords: they carry no topical information. */
 export const STOPWORDS = new Set(
   (
-    // anglais
+    // articles, pronouns, auxiliaries, prepositions and conjunctions
     'a an the will would should could can may might be is are was were been being do does did ' +
     'have has had it its this that these those of in on at by for to from with without and or ' +
     'but if then than so as not no yes what which who whom whose when where why how ' +
     'there here about into over under more less most least very also just only any all some ' +
     'i we you they he she them his her their our my your me us ' +
-    // français
-    'le la les un une des du de d l s c n j y a au aux et ou ou mais donc or ni car que qui quoi dont ' +
-    'ou est sont etait etaient sera seront va vont aller irai faut falloir il elle ils elles on ' +
-    'ce cet cette ces se sa son ses mon ma mes ton ta tes notre nos votre vos leur leurs ' +
-    'pour par sur sous avec sans dans entre vers chez jusqu quand comment combien pourcentage ' +
-    'plus moins tres tout tous toute toutes meme aussi encore deja apres avant pendant ' +
-    'je tu nous vous moi toi lui eux en y ne pas non oui si alors ainsi cela ceci celui celle ' +
-    'quel quelle quels quelles etre avoir fait faire peu beaucoup bien mal ' +
-    // remplisseurs FR/EN sans portée de sujet (sinon ils polluent la couverture)
-    'au-dessus dessus dessous fin debut environ selon prochain prochaine next above dollars t-il t-elle ' +
-    // verbes de variation et de comparaison : ils disent COMMENT le sujet bouge,
-    // pas DE QUOI il s'agit. Les laisser dans la couverture faisait refuser
-    // « Bitcoin va-t-il monter ? » parce qu'aucun marché n'écrit « monter ».
-    'monter monte montent montera monteront augmenter augmente augmentent augmentera ' +
-    'hausser hausse hausses baisser baisse baisses baissent baissera diminuer diminue diminuent ' +
-    'reduire reduit reduisent grimper grimpe chuter chute plonger plonge progresser progresse ' +
-    'evoluer evolue doubler double tripler triple depasser depasse depassent atteindre atteint ' +
-    'atteindra rester reste restent restera devenir devient deviendra passer passe passera ' +
-    'arriver arrive arrivera changer change changeront continuer continue maintenir maintient ' +
-    'prix niveau niveaux montant montants valeur valeurs tendance cours moyenne chiffre chiffres ' +
-    'rise rising risen fall falling fallen increase increases increasing decreased decrease ' +
-    'drop drops droped gain gains reach reaches reached hit hits higher lower exceed exceeds ' +
-    'surpass surpasses price prices level levels amount amounts trend value values remain remains ' +
-    'stay stays close closing end highest lowest'
+    // filler words with no topic scope (otherwise they pollute coverage)
+    'above below end start around according next dollars ' +
+    // movement and comparison verbs: they say HOW the topic moves, not WHAT it is.
+    // Leaving them in coverage caused "Will Bitcoin rise?" to be rejected because
+    // no market wrote "rise".
+    'rise rises rising risen fall falls falling fallen increase increases increasing ' +
+    'decrease decreases decreased drop drops dropped gain gains reach reaches reached hit hits ' +
+    'higher lower exceed exceeds surpass surpasses price prices level levels amount amounts ' +
+    'trend value values remain remains stay stays close closing highest lowest climb climbs ' +
+    'climbed jump jumps jumped surge surges surged plunge plunges plunged grow grows growing ' +
+    'grew decline declines declined double doubles doubled triple triples tripled ' +
+    'become becomes became pass passes passed arrive arrives arrived change changes changed ' +
+    'continue continues continued keep keeps kept average'
   ).split(/\s+/),
 );
 
 const NUMBER_RE = /^\$?(\d+(?:[.,]\d+)?)(k|m|b|bn|md)?$/;
 
 /**
- * Canonicalise un token numérique : "100k" → "100000", "$1.5m" → "1500000".
+ * Canonicalize a numeric token: "100k" → "100000", "$1.5m" → "1500000".
  * @returns {string|null}
  */
 export function canonicalNumber(token) {
@@ -73,13 +62,8 @@ function stem(token) {
 }
 
 /**
- * Tokenise un texte : minuscules, sans accents, sans ponctuation,
- * nombres canoniques, pas de mots-outils, racines légères.
- * @returns {string[]}
- */
-/**
- * Recolle les milliers séparés par une espace ou une virgule :
- * "100 000", "1 500 000" et "100,000" deviennent 100000 / 1500000.
+ * Rejoin thousands separated by a space or a comma:
+ * "100 000", "1 500 000" and "100,000" become 100000 / 1500000.
  */
 function joinThousands(text) {
   let out = text;
@@ -93,6 +77,11 @@ function joinThousands(text) {
   return out;
 }
 
+/**
+ * Tokenize text: lowercase, no accents, no punctuation, canonical numbers,
+ * no stopwords, light stemming.
+ * @returns {string[]}
+ */
 export function tokenize(text) {
   const prepared = joinThousands(fold(text))
     .replace(/[^a-z0-9$%.\s-]/g, ' ')
@@ -115,7 +104,7 @@ export function tokenize(text) {
   return tokens;
 }
 
-/** Tous les nombres d'un texte, sous forme canonique. */
+/** All numbers in a text, in canonical form. */
 export function extractNumbers(text) {
   const found = new Set();
   for (const token of joinThousands(fold(text)).split(/[^a-z0-9$.%]+/)) {
@@ -126,7 +115,7 @@ export function extractNumbers(text) {
   return found;
 }
 
-/** Deux nombres sont-ils "le même" (tolérance relative de 0,5 %) ? */
+/** Are two numbers "the same" (relative tolerance of 0.5%)? */
 export function numbersMatch(a, b) {
   const x = Number(a);
   const y = Number(b);
@@ -137,8 +126,8 @@ export function numbersMatch(a, b) {
 }
 
 /**
- * Part des nombres de la question retrouvés dans le document.
- * Une année (2024…2035) doit correspondre exactement, sans tolérance.
+ * Share of the question's numbers found in the document.
+ * A year (2024…2035) must match exactly, with no tolerance.
  * @returns {{ratio: number, matched: string[]}}
  */
 export function numberAgreement(queryNumbers, docNumbers) {
@@ -164,7 +153,7 @@ export function trigrams(text) {
   return out;
 }
 
-/** Similarité de Dice entre deux jeux de trigrammes, dans [0, 1]. */
+/** Dice similarity between two trigram sets, in [0, 1]. */
 export function dice(a, b) {
   if (a.size === 0 || b.size === 0) return 0;
   let inter = 0;

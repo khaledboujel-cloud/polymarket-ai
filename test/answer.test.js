@@ -24,7 +24,7 @@ function market(overrides = {}) {
     resolutionSource: 'https://example.com/source',
     rules: 'Long resolution text.',
     rulesSnippet: 'Resolves YES if X happens before the deadline.',
-    match: { score: 80, reasons: ['termes: x'] },
+    match: { score: 80, reasons: ['terms: x'] },
     quote: null,
     history: null,
     ...overrides,
@@ -47,7 +47,7 @@ function fieldResult() {
   );
 
   return {
-    query: 'Qui sera le président de la France en 2027 ?',
+    query: 'Who will be the president of France in 2027?',
     relevance: { relevant: true, reason: 'ok', score: 89, coverage: 1, eventSlug: 'next-french-presidential-election' },
     markets: candidates,
     field: {
@@ -65,43 +65,43 @@ function fieldResult() {
   };
 }
 
-test('mode champ : verdict, conclusion et citations', () => {
+test('field mode: verdict, conclusion and citations', () => {
   const brief = buildBrief(fieldResult(), { llmEnabled: false });
   assert.equal(brief.kind, 'field');
   assert.match(brief.headline, /Marine Le Pen/);
-  assert.match(brief.conclusion, /Marine Le Pen est le plus probable/);
+  assert.match(brief.conclusion, /Marine Le Pen is the most likely/);
   assert.equal(brief.sources.length, 3);
   assert.equal(brief.sources[0].ref, 'M1');
-  assert.ok(brief.facts.some((f) => /devance/.test(f)));
-  assert.ok(brief.caveats.some((c) => /probabilité implicite/.test(c)));
+  assert.ok(brief.facts.some((f) => /leads/.test(f)));
+  assert.ok(brief.caveats.some((c) => /implied probability/.test(c)));
 });
 
-test('mode binaire : tranche OUI au-dessus de 55 %, NON en dessous de 45 %', () => {
+test('binary mode: leans YES above 55%, NO below 45%', () => {
   const relevance = { relevant: true, reason: 'ok', score: 80, coverage: 1 };
   const yes = buildBrief(
     { query: 'X ?', relevance, markets: [market({ yesPrice: 0.72 })] },
     { llmEnabled: false },
   );
   assert.equal(yes.kind, 'binary');
-  assert.match(yes.conclusion, /vers OUI/);
+  assert.match(yes.conclusion, /leans YES/);
 
   const no = buildBrief(
     { query: 'X ?', relevance, markets: [market({ yesPrice: 0.13 })] },
     { llmEnabled: false },
   );
-  assert.match(no.conclusion, /vers NON/);
+  assert.match(no.conclusion, /leans NO/);
 
   const unsure = buildBrief(
     { query: 'X ?', relevance, markets: [market({ yesPrice: 0.51 })] },
     { llmEnabled: false },
   );
-  assert.match(unsure.conclusion, /indécis/);
+  assert.match(unsure.conclusion, /undecided/);
 });
 
-test('aucune correspondance : pas de chiffres inventés', () => {
+test('no match: no invented figures', () => {
   const brief = buildBrief(
     {
-      query: 'Vais-je avoir une promotion ?',
+      query: 'Will I get a promotion?',
       relevance: { relevant: false, reason: 'coverage', score: 2, coverage: 0.04 },
       nearMisses: [{ question: 'Will X happen?', score: 2, probability: 0.5 }],
       markets: [market({ match: { score: 2, reasons: [] } })],
@@ -109,26 +109,26 @@ test('aucune correspondance : pas de chiffres inventés', () => {
     { llmEnabled: false },
   );
   assert.equal(brief.kind, 'none');
-  assert.match(brief.headline, /ne cote pas de marché/);
-  assert.match(brief.conclusion, /Je ne peux pas trancher/);
+  assert.match(brief.headline, /does not list a market/);
+  assert.match(brief.conclusion, /cannot decide/);
   assert.equal(brief.facts.length, 0);
   assert.equal(brief.sources.length, 0);
 });
 
-test('parseEstimate lit la probabilité du modèle', () => {
-  const estimate = parseEstimate('## Analyse\nblah\n## Mon estimation\n38 % (fourchette 30-45 %)\n## À surveiller\nrien');
+test('parseEstimate reads the model probability', () => {
+  const estimate = parseEstimate('## Analysis\nblah\n## My estimate\n38% (range 30-45%)\n## What to watch\nnothing');
   assert.equal(estimate.probability, 0.38);
   assert.equal(estimate.low, 0.3);
   assert.equal(estimate.high, 0.45);
-  assert.equal(parseEstimate('pas de chiffre ici'), null);
+  assert.equal(parseEstimate('no figure here'), null);
 });
 
-test('le rendu contient les liens, les références et aucun NaN', () => {
+test('the render contains links, references and no NaN', () => {
   const brief = buildBrief(fieldResult(), { llmEnabled: false });
   const output = renderBrief(brief, { color: false });
   assert.match(output, /\[M1\]/);
   assert.match(output, /polymarket\.com\/market/);
-  assert.match(output, /CLASSEMENT/);
-  assert.match(output, /CRITÈRES DE RÉSOLUTION/);
+  assert.match(output, /RANKING/);
+  assert.match(output, /RESOLUTION CRITERIA/);
   assert.doesNotMatch(output, /NaN|undefined/);
 });

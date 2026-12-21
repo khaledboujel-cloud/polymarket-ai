@@ -1,42 +1,43 @@
 /**
- * ÉTAPE 3/3 — Composer la réponse.
+ * STEP 3/3 — Compose the answer.
  *
- * Deux couches, toujours séparées :
- *   A. ce que dit le marché  → probabilités, liquidité, échéance, règles (facts)
- *   B. un raisonnement       → analyse LLM optionnelle, clairement étiquetée
+ * Two layers, always separate:
+ *   A. what the market says → probabilities, liquidity, deadline, rules (facts)
+ *   B. reasoning             → optional LLM analysis, clearly labelled
  *
- * Le mode déterministe (sans clé LLM) produit déjà une réponse complète et
- * sourcée : il tranche en suivant le consensus du marché, sans inventer.
+ * Deterministic mode (without an LLM key) already produces a complete, sourced
+ * answer: it decides by following the market consensus, without inventing.
  */
 import { chat, describeLlm, isLlmEnabled } from './llm.js';
 import { dateLabel, daysUntil, money, pct, points } from './format.js';
 
 const LABELS = {
-    fieldLead: (leader, p, runner, p2) =>
-      `Le marché place ${leader} en tête, à ${p}${runner ? `, devant ${runner} (${p2})` : ''}.`,
-    binaryLead: (p, question) => `Le marché implique ${p} de probabilité que « ${String(question).replace(/\s*\?$/, '')} » se réalise.`,
-    tight: 'Course serrée',
-    contested: 'Avantage net, sans être décisif.',
-    clear: 'Favori net.',
-    ranked: 'Classement du marché',
+  fieldLead: (leader, p, runner, p2) =>
+    `The market puts ${leader} in the lead at ${p}${runner ? `, ahead of ${runner} (${p2})` : ''}.`,
+  binaryLead: (p, question) =>
+    `The market implies a ${p} probability that "${String(question).replace(/\s*\?$/, '')}" happens.`,
+  tight: 'Tight race.',
+  contested: 'Clear edge, but not decisive.',
+  clear: 'Clear favorite.',
+  ranked: 'Market ranking',
 };
 
 function liquidityNote(liquidity) {
-  if (liquidity === null || liquidity === undefined) return 'liquidité inconnue';
-  if (liquidity >= 250_000) return 'marché profond';
-  if (liquidity >= 50_000) return 'liquidité correcte';
-  if (liquidity >= 5_000) return 'liquidité moyenne';
-  return 'marché mince : le prix peut bouger fortement';
+  if (liquidity === null || liquidity === undefined) return 'unknown liquidity';
+  if (liquidity >= 250_000) return 'deep market';
+  if (liquidity >= 50_000) return 'decent liquidity';
+  if (liquidity >= 5_000) return 'average liquidity';
+  return 'thin market: the price can move sharply';
 }
 
 function spreadNote(spread) {
   if (spread === null || spread === undefined) return null;
-  if (spread <= 0.02) return 'écart achat/vente serré';
-  if (spread <= 0.05) return 'écart achat/vente modéré';
-  return 'écart achat/vente large : entrée/sortie coûteuse';
+  if (spread <= 0.02) return 'tight bid/ask spread';
+  if (spread <= 0.05) return 'moderate bid/ask spread';
+  return 'wide bid/ask spread: costly entry/exit';
 }
 
-/** Marchés retenus, avec leur référence de citation [M1], [M2]… */
+/** Retained markets, with their citation reference [M1], [M2]… */
 function withCitations(markets) {
   return markets.map((market, index) => ({
     ...market,
@@ -75,7 +76,7 @@ function buildFieldView(cited, field) {
 
 function buildFacts({ primary, fieldView, cited }) {
   const facts = [];
-  // La porte de pertinence a déjà été franchie : plus de seuil local ici.
+  // The relevance gate has already been passed: no local threshold here.
   if (!fieldView && !primary) return facts;
 
   if (fieldView) {
@@ -83,61 +84,57 @@ function buildFacts({ primary, fieldView, cited }) {
     if (runnerUp) {
       const gap = leader.probability - runnerUp.probability;
       facts.push(
-        `${leader.groupTitle || leader.question} devance ${runnerUp.groupTitle || runnerUp.question} ` +
-          `de ${points(gap)} (${pct(leader.probability)} contre ${pct(runnerUp.probability)}).`,
+        `${leader.groupTitle || leader.question} leads ${runnerUp.groupTitle || runnerUp.question} ` +
+          `by ${points(gap)} (${pct(leader.probability)} vs ${pct(runnerUp.probability)}).`,
       );
-      if (gap < 0.05) facts.push('Écart faible entre les deux premiers : le marché ne tranche pas nettement.');
-      else if (gap > 0.20) facts.push('Écart important : le marché désigne un favori net.');
+      if (gap < 0.05) facts.push('Small gap between the top two: the market does not clearly decide.');
+      else if (gap > 0.2) facts.push('Large gap: the market points to a clear favorite.');
     }
     if (entries.length >= 3) {
       const top3 = entries.slice(0, 3).reduce((sum, m) => sum + m.probability, 0);
       facts.push(
-        `Les trois premiers concentrent ${pct(top3)} des chances implicites, sur ${count} issues valorisées` +
-          `${fieldView.totalMarkets ? ` (${fieldView.totalMarkets} marchés dans l'événement)` : ''}.`,
+        `The top three account for ${pct(top3)} of implied chances, across ${count} priced outcomes` +
+          `${fieldView.totalMarkets ? ` (${fieldView.totalMarkets} markets in the event)` : ''}.`,
       );
     }
     const deviation = Math.abs((summedProbability ?? 1) - 1);
     if (deviation > 0.04) {
       facts.push(
-        `Somme des ${count} issues : ${pct(summedProbability)}. Un total au-dessus de 100 % signifie qu'acheter ` +
-          `toutes les issues coûterait plus cher que 1 $ (marge des teneurs de marché).`,
+        `Sum of the ${count} outcomes: ${pct(summedProbability)}. A total above 100% means buying ` +
+          `every outcome would cost more than $1 (market makers' margin).`,
       );
     }
   } else if (primary) {
-    facts.push(`Marché retenu : « ${primary.question} » (pertinence ${primary.match?.score ?? 0}/100).`);
+    facts.push(`Retained market: "${primary.question}" (relevance ${primary.match?.score ?? 0}/100).`);
     const second = cited.find((m) => m.id !== primary.id);
     if (second && second.match && second.match.score >= 25) {
-      facts.push(`Marché lié : « ${second.question} » à ${pct(second.probability)}.`);
+      facts.push(`Related market: "${second.question}" at ${pct(second.probability)}.`);
     }
   }
 
   const liquidities = cited.map((m) => m.liquidity).filter((v) => Number.isFinite(v) && v > 0);
   if (liquidities.length) {
-    facts.push(`Liquidité cumulée ${money(liquidities.reduce((a, b) => a + b, 0))} sur les marchés cités.`);
+    facts.push(`Combined liquidity ${money(liquidities.reduce((a, b) => a + b, 0))} across cited markets.`);
   }
   if (primary) {
     const notes = [liquidityNote(primary.liquidity), spreadNote(primary.quote?.spread ?? primary.spread)]
       .filter(Boolean)
       .join(' · ');
-    if (notes) facts.push(`Qualité du prix : ${notes}.`);
+    if (notes) facts.push(`Price quality: ${notes}.`);
     if (Number.isFinite(primary.volume24h) && primary.volume24h > 0) {
-      facts.push(`Volume échangé sur 24 h : ${money(primary.volume24h)}.`);
+      facts.push(`24h trading volume: ${money(primary.volume24h)}.`);
     }
     if (primary.history) {
       const { firstPrice, lastPrice, delta, interval } = primary.history;
-      const window = interval === '1w' ? '7 jours' : interval;
-      facts.push(
-        `Tendance sur ${window} : ${pct(firstPrice)} → ${pct(lastPrice)} (${points(delta)}).`,
-      );
+      const window = interval === '1w' ? '7 days' : interval;
+      facts.push(`Trend over ${window}: ${pct(firstPrice)} → ${pct(lastPrice)} (${points(delta)}).`);
     }
     if (primary.endDate) {
       const days = daysUntil(primary.endDate);
-      facts.push(
-        `Échéance : ${dateLabel(primary.endDate)}${days && days > 0 ? ` (dans ${days} jours)` : ''}.`,
-      );
+      facts.push(`End date: ${dateLabel(primary.endDate)}${days && days > 0 ? ` (in ${days} days)` : ''}.`);
     }
     if (primary.resolutionSource) {
-      facts.push(`Source de résolution déclarée : ${primary.resolutionSource}`);
+      facts.push(`Declared resolution source: ${primary.resolutionSource}`);
     }
   }
   return facts;
@@ -146,62 +143,62 @@ function buildFacts({ primary, fieldView, cited }) {
 function buildCaveats({ primary, fieldView, cited, llmEnabled, liveQuotes }) {
   const caveats = [];
 
-  // Source secondaire en panne : la réponse reste valable (prix Gamma) mais
-  // elle doit le dire, au lieu de faire croire à des prix temps réel.
+  // Secondary source down: the answer is still valid (Gamma prices) but must
+  // say so instead of pretending prices are real-time.
   if (liveQuotes?.failed > 0) {
     const partial = liveQuotes.failed < liveQuotes.attempted;
     caveats.push(
       partial
-        ? `Prix temps réel du CLOB incomplets (${liveQuotes.failed}/${liveQuotes.attempted} marchés) : ` +
-            'certains prix sont ceux de Gamma, moins frais.'
-        : 'Prix temps réel du CLOB indisponibles : la réponse s\'appuie sur les prix Gamma, moins frais.',
+        ? `Live CLOB prices incomplete (${liveQuotes.failed}/${liveQuotes.attempted} markets): ` +
+            'some prices are Gamma prices, which are less fresh.'
+        : 'Live CLOB prices unavailable: the answer relies on Gamma prices, which are less fresh.',
     );
   }
 
   if (fieldView && Math.abs((fieldView.summedProbability ?? 1) - 1) > 0.15) {
     caveats.push(
-      'Les probabilités du classement ne s\'additionnent pas à 100 % : les issues ne sont pas exclusives ' +
-        'ou certaines sont manquantes. Comparez les rangs plus que les niveaux.',
+      'The ranking probabilities do not add up to 100%: outcomes are not exclusive ' +
+        'or some are missing. Compare ranks more than levels.',
     );
   }
   caveats.push(
-    'Un prix de marché est une probabilité implicite, pas une prévision : il reflète l\'argent engagé, ' +
-      'pas une vérité. Un marché peut se tromper, être mince ou mal formulé.',
+    'A market price is an implied probability, not a forecast: it reflects money at stake, ' +
+      'not a truth. A market can be wrong, thin, or poorly worded.',
   );
   caveats.push(
-    'Vérifiez les critères de résolution avant toute conclusion : c\'est ce texte, et non le titre, ' +
-      'qui détermine le résultat.',
+    'Check the resolution criteria before drawing any conclusion: that text, not the title, ' +
+      'determines the outcome.',
   );
   if (!llmEnabled) {
     caveats.push(
-      'Aucun modèle de langage configuré : la réponse ne contient aucun raisonnement additionnel, ' +
-        'uniquement la lecture du marché. Ajoutez LLM_API_KEY dans .env pour une analyse (cf. README).',
+      'No language model configured: the answer contains no additional reasoning, ' +
+        'only the market reading. Add LLM_API_KEY in .env for analysis (see README).',
     );
   }
   return caveats;
 }
 
 /**
- * Refus assumé : aucun marché n'est présenté comme une preuve.
- * C'est la seule réponse possible quand la décision de pertinence est négative.
+ * Deliberate refusal: no market is presented as evidence.
+ * This is the only possible answer when the relevance decision is negative.
  */
 function buildRefusal(result, { decision, now }) {
   const nearest = result.nearMisses?.[0] || null;
   const coverage = Math.round((decision.coverage ?? 0) * 100);
-  // Seuls les mots de l'utilisateur : les identifiants de concepts internes
-  // (« @price_move ») n'ont rien à faire dans une phrase destinée à être lue.
+  // Only the user's words: internal concept identifiers ("@price_move") have
+  // no place in a sentence meant to be read.
   const searched = (decision.searched || [])
     .filter((term) => term && !term.startsWith('@'))
     .slice(0, 6);
 
   let explanation =
-    `J'ai interrogé ${decision.considered ?? 0} marchés ouverts de Polymarket — les plus liquides ` +
-    `et la recherche plein texte — sans trouver de marché qui porte sur « ${result.query} ».`;
-  if (searched.length) explanation += ` Termes recherchés : ${searched.join(', ')}.`;
+    `I searched ${decision.considered ?? 0} open Polymarket markets — the most liquid ones ` +
+    `and full-text search — without finding a market about "${result.query}".`;
+  if (searched.length) explanation += ` Search terms: ${searched.join(', ')}.`;
   if (nearest) {
     explanation +=
-      ` Le marché le plus proche ne correspond pas exactement à votre question : « ${nearest.question} » ` +
-      `(pertinence ${nearest.score}/100, couverture du sujet ${coverage} %).`;
+      ` The closest market does not match your question exactly: "${nearest.question}" ` +
+      `(relevance ${nearest.score}/100, topic coverage ${coverage}%).`;
   }
 
   return {
@@ -210,8 +207,8 @@ function buildRefusal(result, { decision, now }) {
     mode: 'deterministic',
     llm: null,
     kind: 'none',
-    headline: 'Polymarket ne cote pas de marché sur ce sujet.',
-    conclusion: 'Je ne peux pas trancher : aucun marché Polymarket ne porte sur cette question.',
+    headline: 'Polymarket does not list a market on this topic.',
+    conclusion: 'I cannot decide: no Polymarket market covers this question.',
     explanation,
     primary: null,
     field: null,
@@ -221,9 +218,9 @@ function buildRefusal(result, { decision, now }) {
     nearMisses: result.nearMisses || [],
     relevance: decision,
     caveats: [
-      'L\'outil ne fabrique pas de réponse quand aucun marché ne correspond : c\'est un refus, pas une prédiction.',
-      'La couverture se limite aux marchés ouverts et liquides, plus la recherche plein texte de Polymarket.',
-      'Reformulez avec un sujet effectivement coté (élection, taux, prix, sport, crypto…) ou vérifiez l\'orthographe.',
+      'The tool does not make up an answer when no market matches: this is a refusal, not a prediction.',
+      'Coverage is limited to open, liquid markets plus Polymarket full-text search.',
+      'Rephrase with an actually listed topic (election, rates, prices, sports, crypto…) or check spelling.',
     ],
     analysis: null,
     modelEstimate: null,
@@ -232,7 +229,7 @@ function buildRefusal(result, { decision, now }) {
 }
 
 /**
- * Construit l'objet "brief" complet (données + textes), sans appel réseau.
+ * Build the complete "brief" object (data + texts), with no network call.
  */
 export function buildBrief(result, { llmEnabled = false, now = Date.now() } = {}) {
   const decision = result.relevance || { relevant: false, reason: 'missing', score: 0, coverage: 0 };
@@ -243,8 +240,8 @@ export function buildBrief(result, { llmEnabled = false, now = Date.now() } = {}
   const fieldView = buildFieldView(cited, result.field);
   const primary = primaryOf(cited, result.field);
 
-  // La pertinence est déjà tranchée en amont : le mode ne fait que choisir
-  // comment présenter un sujet que Polymarket couvre réellement.
+  // Relevance is already decided upstream: mode only chooses how to present a
+  // topic that Polymarket actually covers.
   const kind = fieldView ? 'field' : 'binary';
 
   let headline;
@@ -255,8 +252,8 @@ export function buildBrief(result, { llmEnabled = false, now = Date.now() } = {}
       fieldView.runnerUp ? fieldView.runnerUp.groupTitle || fieldView.runnerUp.question : null,
       fieldView.runnerUp ? pct(fieldView.runnerUp.probability) : null,
     );
-    // Sans deuxième issue affichée (--top 1), il n'y a pas d'avance à mesurer :
-    // comparer à zéro inventait un « Favori net ».
+    // Without a second displayed outcome (--top 1), there is no lead to measure:
+    // comparing to zero invented a "Clear favorite".
     if (fieldView.runnerUp) {
       const gap = fieldView.leader.probability - fieldView.runnerUp.probability;
       headline += ` ${gap < 0.03 ? l.tight : gap < 0.12 ? l.contested : l.clear}`;
@@ -265,7 +262,7 @@ export function buildBrief(result, { llmEnabled = false, now = Date.now() } = {}
     headline = l.binaryLead(pct(primary.probability), primary.question);
   }
 
-  // La phrase qui « tranche » : c'est ce que la personne vient chercher.
+  // The sentence that "decides": that is what the person came for.
   let conclusion;
   if (kind === 'field' && fieldView) {
     const name = fieldView.leader.groupTitle || fieldView.leader.question;
@@ -273,14 +270,14 @@ export function buildBrief(result, { llmEnabled = false, now = Date.now() } = {}
     const gap = fieldView.runnerUp ? fieldView.leader.probability - fieldView.runnerUp.probability : null;
     const margin =
       gap !== null && gap > 0
-        ? `, avec ${(gap * 100).toFixed(1).replace('.0', '').replace('.', ',')} points d'avance sur ${runnerName}`
+        ? `, with ${(gap * 100).toFixed(1).replace('.0', '')} points ahead of ${runnerName}`
         : '';
-    conclusion = `Selon le marché, ${name} est le plus probable : ${pct(fieldView.leader.probability)}${margin}.`;
+    conclusion = `According to the market, ${name} is the most likely: ${pct(fieldView.leader.probability)}${margin}.`;
   } else if (kind === 'binary' && primary) {
     const p = primary.probability;
-    if (p >= 0.55) conclusion = `Le marché penche vers OUI (${pct(p)}).`;
-    else if (p <= 0.45) conclusion = `Le marché penche vers NON (probabilité OUI : ${pct(p)}).`;
-    else conclusion = `Le marché est indécis (probabilité OUI : ${pct(p)}).`;
+    if (p >= 0.55) conclusion = `The market leans YES (${pct(p)}).`;
+    else if (p <= 0.45) conclusion = `The market leans NO (YES probability: ${pct(p)}).`;
+    else conclusion = `The market is undecided (YES probability: ${pct(p)}).`;
   }
 
   const sources = cited.map((m) => ({
@@ -310,10 +307,10 @@ export function buildBrief(result, { llmEnabled = false, now = Date.now() } = {}
   };
 }
 
-/** Extrait « Mon estimation : 38 % » de la réponse du modèle. */
+/** Extract "My estimate: 38%" from the model's response. */
 export function parseEstimate(text) {
   if (!text) return null;
-  const section = text.split(/##\s*Mon estimation/i)[1] || text;
+  const section = text.split(/##\s*My estimate/i)[1] || text;
   const match = section.match(/(\d{1,3}(?:[.,]\d)?)\s*%/);
   if (!match) return null;
   const value = Number(match[1].replace(',', '.')) / 100;
@@ -330,23 +327,23 @@ function serializeMarkets(cited, primary) {
   return cited
     .map((m) => {
       const bits = [
-        `[${m.citation}] « ${m.question} »`,
-        `probabilité OUI ${pct(m.probability)}`,
-        Number.isFinite(m.liquidity) ? `liquidité ${money(m.liquidity)}` : null,
+        `[${m.citation}] "${m.question}"`,
+        `YES probability ${pct(m.probability)}`,
+        Number.isFinite(m.liquidity) ? `liquidity ${money(m.liquidity)}` : null,
         Number.isFinite(m.quote?.spread ?? m.spread) ? `spread ${pct(m.quote?.spread ?? m.spread)}` : null,
-        m.endDate ? `échéance ${m.endDate.slice(0, 10)}` : null,
-        `pertinence ${m.match?.score ?? 0}/100`,
-        m === primary ? '← marché principal' : null,
+        m.endDate ? `end date ${m.endDate.slice(0, 10)}` : null,
+        `relevance ${m.match?.score ?? 0}/100`,
+        m === primary ? '← primary market' : null,
       ].filter(Boolean);
       const rules = (m.rulesSnippet || '').slice(0, 260);
-      return `${bits.join(' · ')}${rules ? `\n    règles: ${rules}` : ''}`;
+      return `${bits.join(' · ')}${rules ? `\n    rules: ${rules}` : ''}`;
     })
     .join('\n');
 }
 
 /**
- * Analyse LLM optionnelle. Le modèle ne voit que les données du brief :
- * il ne peut donc pas inventer un autre marché ou une actualité.
+ * Optional LLM analysis. The model only sees the brief's data: it therefore
+ * cannot invent another market or a news item.
  */
 export async function synthesize(brief, { log = () => {} } = {}) {
   if (!isLlmEnabled()) return null;
@@ -358,26 +355,26 @@ export async function synthesize(brief, { log = () => {} } = {}) {
     : '';
 
   const system =
-    'Tu es un analyste de marchés de prédiction. Tu raisonnes UNIQUEMENT à partir des marchés fournis. ' +
-    'Règles absolues : n\'invente aucun chiffre, aucun marché, aucune actualité ; chaque probabilité citée ' +
-    'doit porter sa référence [M1], [M2]… ; distingue toujours ce que le marché implique (fait) de ton ' +
-    'jugement (opinion) ; si les marchés sont peu pertinents, dis-le ; pas de conseil d\'investissement. ' +
-    'Style dense, français, 300 mots maximum. Quatre sections markdown exactement : ' +
-    '## Lecture, ## Analyse, ## Mon estimation, ## À surveiller.';
+    'You are a prediction-market analyst. You reason ONLY from the provided markets. ' +
+    'Absolute rules: do not invent any figure, market, or news item; every cited probability ' +
+    'must carry its reference [M1], [M2]…; always distinguish what the market implies (fact) from your ' +
+    'judgment (opinion); if markets are barely relevant, say so; no investment advice. ' +
+    'Dense style, English, 300 words maximum. Exactly four markdown sections: ' +
+    '## Reading, ## Analysis, ## My estimate, ## What to watch.';
 
   const user = [
     `QUESTION: ${brief.question}`,
     '',
-    'MARCHÉS POLYMARKET (données en direct) :',
+    'POLYMARKET MARKETS (live data):',
     serializeMarkets(brief.markets, brief.primary),
-    ranking ? `\nCLASSEMENT DU MARCHÉ :\n${ranking}` : '',
-    brief.field && brief.field.count ? `\nNombre total d'issues cotées : ${brief.field.count}` : '',
+    ranking ? `\nMARKET RANKING:\n${ranking}` : '',
+    brief.field && brief.field.count ? `\nTotal number of priced outcomes: ${brief.field.count}` : '',
     '',
-    'CONSTATS DÉJÀ CALCULÉS (ne pas contredire) :',
+    'ALREADY COMPUTED FACTS (do not contradict):',
     ...brief.facts.map((f) => `- ${f}`),
     '',
-    'Réponds en suivant les quatre sections. Dans « Mon estimation », donne ta propre probabilité chiffrée ' +
-      'pour l\'issue principale (et une fourchette), même si elle est proche du marché.',
+    'Answer following the four sections. In "My estimate", give your own numeric probability ' +
+      'for the main outcome (and a range), even if it is close to the market.',
   ].join('\n');
 
   try {
@@ -385,13 +382,13 @@ export async function synthesize(brief, { log = () => {} } = {}) {
     const estimate = parseEstimate(text);
     return { text, estimate };
   } catch (err) {
-    log(`analyse LLM ignorée : ${err.message}`);
+    log(`LLM analysis skipped: ${err.message}`);
     return null;
   }
 }
 
 /**
- * Pipeline de réponse : brief déterministe + synthèse LLM si disponible.
+ * Answer pipeline: deterministic brief + LLM synthesis when available.
  */
 export async function composeAnswer(result, { useLlm = true, log = () => {} } = {}) {
   const llmEnabled = useLlm && isLlmEnabled();

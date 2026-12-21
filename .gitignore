@@ -4,3 +4,7 @@ node_modules/
 out.json
 data/
 .freebuff/
+dist/
+.wrangler/
+.dev.vars
+.wrangler-ca.pem

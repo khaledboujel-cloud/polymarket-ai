@@ -1,15 +1,15 @@
 /**
- * Suivi de performance — calculs déterministes et publics.
+ * Performance tracking — deterministic, public calculations.
  *
- *  - Brier score : moyenne de (probabilité - issue)^2 (0 = parfait, 1 = pire,
- *    0,25 = hasard pour un binaire). Plus bas = meilleur.
- *  - Courbe de calibration : par tranche de 10 %, probabilité moyenne
- *    annoncée par l'IA vs fréquence réelle observée des marchés résolus.
- *  - IA vs marché : même Brier, calculé sur les prix Polymarket enregistrés
- *    au moment de la prédiction.
+ *  - Brier score: mean of (probability - outcome)^2 (0 = perfect, 1 = worst,
+ *    0.25 = coin flip for a binary). Lower is better.
+ *  - Calibration curve: per 10% bin, mean probability announced by the AI
+ *    versus the actual observed frequency on resolved markets.
+ *  - AI vs market: same Brier score, computed on the Polymarket prices
+ *    recorded at prediction time.
  *
- * Seules les prédictions datées AVANT l'échéance du marché et avant la
- * résolution observée entrent dans les scores (anti-triche involontaire).
+ * Only predictions dated BEFORE the market's end date and before the observed
+ * resolution enter the scores (involuntary anti-cheating).
  */
 
 export const CALIBRATION_BINS = 10;
@@ -20,7 +20,7 @@ function round(value, digits = 6) {
   return Math.round(value * factor) / factor;
 }
 
-/** Indexe la dernière résolution observée pour chaque marché. */
+/** Index the latest observed resolution for each market. */
 export function indexResolutions(resolutions) {
   const map = new Map();
   for (const r of Array.isArray(resolutions) ? resolutions : []) {
@@ -33,7 +33,7 @@ export function indexResolutions(resolutions) {
 }
 
 /**
- * Évalue chaque prédiction contre la résolution du marché.
+ * Evaluate each prediction against the market's resolution.
  * @returns {Array<{prediction: object, resolution: object|null, status: 'resolved'|'pending'|'invalid',
  *   aiBrier: number|null, marketBrier: number|null}>}
  */
@@ -57,8 +57,8 @@ export function evaluatePredictions(predictions, resolutions) {
 
     const resolvedMs = Date.parse(resolution.createdAt);
     const resolutionAfter = Number.isFinite(resolvedMs) && Number.isFinite(createdMs) && resolvedMs >= createdMs;
-    // Une prédiction enregistrée après l'échéance (ou après la résolution
-    // constatée) est exclue : elle n'a aucune valeur de preuve.
+    // A prediction recorded after the end date (or after the observed
+    // resolution) is excluded: it has no evidentiary value.
     if (!beforeEnd || !resolutionAfter) {
       return { prediction, resolution, status: 'invalid', aiBrier: null, marketBrier: null };
     }
@@ -70,7 +70,7 @@ export function evaluatePredictions(predictions, resolutions) {
   });
 }
 
-/** Courbe de calibration + ECE sur les prédictions résolues. */
+/** Calibration curve + ECE on resolved predictions. */
 export function calibrationCurve(rows) {
   const bins = Array.from({ length: CALIBRATION_BINS }, (_, i) => ({
     lo: i / CALIBRATION_BINS,
@@ -112,7 +112,7 @@ export function calibrationCurve(rows) {
   return { bins: curve, ece: total > 0 ? round(ece, 6) : null };
 }
 
-/** Synthèse complète : Brier IA, Brier marché, calibration, compteurs. */
+/** Full summary: AI Brier, market Brier, calibration, counters. */
 export function summarize(rows) {
   const resolved = rows.filter((r) => r.status === 'resolved');
   const pending = rows.filter((r) => r.status === 'pending');
@@ -143,7 +143,7 @@ export function summarize(rows) {
   };
 }
 
-/** Pipeline complet prédictions + résolutions → lignes évaluées + synthèse. */
+/** Full pipeline predictions + resolutions → evaluated rows + summary. */
 export function scorePredictions(predictions, resolutions) {
   const rows = evaluatePredictions(predictions, resolutions);
   const summary = summarize(rows);

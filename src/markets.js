@@ -1,10 +1,10 @@
 /**
- * Catalogue des marchés suivis.
+ * Tracked market catalogue.
  *
- * Gamma fournit le catalogue et les catégories (tags), le CLOB le carnet
- * d'ordres (donc le prix temps réel) et la Data API l'historique de prix.
- * Chaque marché suivi est un marché binaire (deux issues) ouvert, daté dans
- * le futur et suffisamment liquide pour que son prix ait un sens.
+ * Gamma provides the catalogue and categories (tags), CLOB the order book
+ * (hence the real-time price) and Data API the price history. Each tracked
+ * market is an open binary market (two outcomes), dated in the future and
+ * liquid enough for its price to be meaningful.
  */
 import {
   CATEGORIES,
@@ -57,13 +57,13 @@ function firstSentence(text, max = 340) {
   return `${(stop > 80 ? cut.slice(0, stop) : cut).trim()}…`;
 }
 
-/** Position de l'issue suivie : « Yes » si présent, sinon la première issue. */
+/** Tracked outcome index: "Yes" if present, otherwise the first outcome. */
 export function pickOutcomeIndex(outcomes) {
   const idx = outcomes.findIndex((o) => String(o).trim().toLowerCase() === 'yes');
   return idx === -1 ? 0 : idx;
 }
 
-/** Un marché est éligible au suivi : binaire, ouvert, futur, prix non extrême. */
+/** A market is eligible for tracking: binary, open, future, non-extreme price. */
 export function isTrackedCandidate(raw, now = Date.now()) {
   if (!raw || !raw.question || !raw.slug) return false;
   if (raw.closed === true || raw.active === false) return false;
@@ -92,21 +92,21 @@ export function isTrackedCandidate(raw, now = Date.now()) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Sélection                                                           */
+/* Selection                                                           */
 /* ------------------------------------------------------------------ */
 
 function candidateScore(raw) {
   const v24 = num(raw.volume24hr) ?? 0;
   const v7 = num(raw.volume1wk) ?? 0;
   const liq = num(raw.liquidityNum ?? raw.liquidity) ?? 0;
-  // Privilégie l'activité récente, sans ignorer la profondeur du carnet.
+  // Favor recent activity without ignoring order-book depth.
   return v24 * 7 + v7 * 0.5 + liq * 0.05;
 }
 
 /**
- * Choisit les marchés suivis à partir des événements de chaque catégorie.
- * Au plus un marché par événement et par catégorie (le plus actif), puis
- * les meilleurs événements de la catégorie ; dédoublonnage global par id.
+ * Choose tracked markets from each category's events.
+ * At most one market per event and category (the most active), then the best
+ * events of the category; global deduplication by id.
  *
  * @param {Array<{category: {slug: string, label: string, tag: string}, events: object[]}>} categoryEvents
  * @returns {Array<{raw: object, event: object, category: object, score: number}>}
@@ -151,7 +151,7 @@ export function selectTrackedMarkets(
 }
 
 /* ------------------------------------------------------------------ */
-/* Normalisation                                                       */
+/* Normalization                                                       */
 /* ------------------------------------------------------------------ */
 
 export function normalizeTrackedMarket(raw, event, category, now = Date.now()) {
@@ -217,8 +217,8 @@ export function normalizeTrackedMarket(raw, event, category, now = Date.now()) {
 }
 
 /**
- * Variation sur 24 h à partir de l'historique et du prix live.
- * Ne revendique « 24h » que si l'historique couvre au moins ~18 h.
+ * 24h change from history and live price.
+ * Only claims "24h" when the history covers at least ~18h.
  */
 export function computeHistoryChange(history, currentPrice, windowSec = 86_400) {
   const points = history?.points;
@@ -226,8 +226,8 @@ export function computeHistoryChange(history, currentPrice, windowSec = 86_400) 
   const last = points[points.length - 1];
   const endPrice = Number.isFinite(currentPrice) ? currentPrice : last.p;
   const cutoff = last.t - windowSec;
-  // Dernier point antérieur ou égal à la coupure (le plus proche de −24 h),
-  // sinon le premier point disponible (historique plus court que 24 h).
+  // Last point at or before the cutoff (closest to -24h), otherwise the first
+  // available point (history shorter than 24h).
   let base = null;
   for (let i = points.length - 1; i >= 0; i -= 1) {
     if (points[i].t <= cutoff) {
@@ -240,12 +240,12 @@ export function computeHistoryChange(history, currentPrice, windowSec = 86_400) 
   return {
     change: round4(endPrice - base.p),
     basePrice: base.p,
-    basis: span >= windowSec * 0.75 ? '24h' : 'historique',
+    basis: span >= windowSec * 0.75 ? '24h' : 'history',
     spanHours: Math.round((span / 3600) * 10) / 10,
   };
 }
 
-/** Réduit un historique dense (1 point / 5 min sur 7 j) à ~240 points lisibles. */
+/** Reduce dense history (1 point / 5 min over 7 days) to ~240 readable points. */
 export function downsampleHistory(history, maxPoints = 240) {
   const points = history?.points;
   if (!Array.isArray(points) || points.length <= maxPoints) return history;
@@ -256,7 +256,7 @@ export function downsampleHistory(history, maxPoints = 240) {
   return { ...history, points: unique };
 }
 
-/** Applique carnet CLOB, midpoint et historique à un marché normalisé. */
+/** Apply CLOB book, midpoint and history to a normalized market. */
 export function applyLiveData(market, { book = null, midpoint = null, history = null, historyUpdatedAt = null } = {}, now = Date.now()) {
   if (book) {
     market.book = {
@@ -304,7 +304,7 @@ export function applyLiveData(market, { book = null, midpoint = null, history = 
 }
 
 /* ------------------------------------------------------------------ */
-/* Récupération complète                                               */
+/* Full fetch                                                          */
 /* ------------------------------------------------------------------ */
 
 async function mapLimit(items, limit, fn) {
@@ -322,9 +322,9 @@ async function mapLimit(items, limit, fn) {
 }
 
 /**
- * Récupère et enrichit les marchés suivis.
- * Une panne du CLOB ou de l'historique pour un marché ne fait pas échouer
- * le marché : son prix Gamma reste utilisé et l'erreur est signalée.
+ * Fetch and enrich tracked markets.
+ * A CLOB or history failure for one market does not fail the market: its
+ * Gamma price is still used and the error is reported.
  */
 export async function fetchTrackedMarkets({
   categories = CATEGORIES,
@@ -360,7 +360,7 @@ export async function fetchTrackedMarkets({
       errors.push({
         scope: 'categories',
         category: category.slug,
-        message: result.reason?.message || 'échec de récupération',
+        message: result.reason?.message || 'fetch failed',
       });
     }
   });
@@ -431,7 +431,7 @@ export async function fetchTrackedMarkets({
         return market;
       } catch (err) {
         errors.push({ scope: 'market', marketId: String(raw?.id), message: err.message });
-        log(`marché ${raw?.id} ignoré : ${err.message}`);
+        log(`market ${raw?.id} skipped: ${err.message}`);
         return null;
       }
     })

@@ -1,7 +1,7 @@
 /**
- * Estimation IA : le prompt ne contient jamais le prix du marché, la réponse
- * JSON est validée, les sources citées sont résolues, et l'absence de modèle
- * produit une erreur explicite (jamais une estimation inventée).
+ * AI estimation: the prompt never contains the market price, the JSON answer
+ * is validated, cited sources are resolved, and a missing model produces an
+ * explicit error (never an invented estimate).
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -36,7 +36,7 @@ function market(overrides = {}) {
 const research = {
   ok: true,
   provider: 'google',
-  providerLabel: 'Google Actualités',
+  providerLabel: 'Google News',
   query: 'Bitcoin reach $100,000 in December',
   sources: [
     { title: 'Bitcoin flirts with $98k', url: 'https://example.com/a', source: 'Wire', publishedAt: '2026-12-19T08:00:00Z' },
@@ -66,31 +66,31 @@ function withLlmEnv(fn) {
   };
 }
 
-test('parseForecast accepte un JSON entouré de markdown et normalise les champs', () => {
+test('parseForecast accepts markdown-wrapped JSON and normalizes fields', () => {
   const parsed = parseForecast(
-    'Voici mon analyse :\n```json\n{"probability": "62%", "confidence": "70", "summary": "  Les sources pointent vers une hausse. ", "factors": ["Élan", "Volatilité"], "sources": [1, 2, 2, 9]}\n```',
+    'Here is my analysis:\n```json\n{"probability": "62%", "confidence": "70", "summary": "  Sources point to a rise. ", "factors": ["Momentum", "Volatility"], "sources": [1, 2, 2, 9]}\n```',
   );
   assert.equal(parsed.aiProbability, 0.62);
   assert.equal(parsed.confidence, 0.7);
-  assert.equal(parsed.rationale, 'Les sources pointent vers une hausse.');
-  assert.deepEqual(parsed.factors, ['Élan', 'Volatilité']);
+  assert.equal(parsed.rationale, 'Sources point to a rise.');
+  assert.deepEqual(parsed.factors, ['Momentum', 'Volatility']);
   assert.deepEqual(parsed.usedSourceIndexes, [1, 2, 9]);
 });
 
-test('parseForecast tolère une fraction et un score de confiance absent', () => {
-  const parsed = parseForecast('{"probability": 0.35, "summary": "Incertain."}');
+test('parseForecast tolerates a fraction and a missing confidence score', () => {
+  const parsed = parseForecast('{"probability": 0.35, "summary": "Uncertain."}');
   assert.equal(parsed.aiProbability, 0.35);
   assert.equal(parsed.confidence, null);
 });
 
-test('parseForecast rejette les réponses inexploitables', () => {
-  assert.throws(() => parseForecast('pas de json'), ForecastParseError);
-  assert.throws(() => parseForecast('{"probability": 150, "summary": "x"}'), /Probabilité/);
-  assert.throws(() => parseForecast('{"probability": -3, "summary": "x"}'), /Probabilité/);
-  assert.throws(() => parseForecast('{"probability": 50}'), /Explication/);
+test('parseForecast rejects unusable answers', () => {
+  assert.throws(() => parseForecast('no json'), ForecastParseError);
+  assert.throws(() => parseForecast('{"probability": 150, "summary": "x"}'), /Probability/);
+  assert.throws(() => parseForecast('{"probability": -3, "summary": "x"}'), /Probability/);
+  assert.throws(() => parseForecast('{"probability": 50}'), /Explanation/);
 });
 
-test('le prompt ne divulgue jamais le prix du marché', () => {
+test('the prompt never discloses the market price', () => {
   const prompt = buildForecastPrompt(market({ price: 0.41 }), research, { now: new Date('2026-12-20T09:00:00Z') });
   const full = `${prompt.system}\n${prompt.user}`;
   assert.match(full, /Will Bitcoin reach \$100,000 in December\?/);
@@ -100,20 +100,20 @@ test('le prompt ne divulgue jamais le prix du marché', () => {
   assert.match(full, /2026-12-20/);
   assert.doesNotMatch(full, /0\.41/);
   assert.doesNotMatch(full, /41\s*%/);
-  assert.doesNotMatch(full, /prix du marché.*%/i);
+  assert.doesNotMatch(full, /market price.*%/i);
   assert.match(prompt.system, /JSON/);
 });
 
-test('le prompt gère un marché non binaire et l’absence de sources', () => {
+test('the prompt handles a non-binary market and the absence of sources', () => {
   const prompt = buildForecastPrompt(
     market({ isYesNo: false, question: 'Spread: Bengals (-3.5)', outcomeLabel: 'Bengals', otherOutcomeLabel: 'Panthers' }),
-    { ok: false, sources: [], error: 'réseau' },
+    { ok: false, sources: [], error: 'network' },
   );
-  assert.match(prompt.user, /« Bengals » se réalise/);
-  assert.match(prompt.user, /aucune source trouvée/i);
+  assert.match(prompt.user, /"Bengals" happens/);
+  assert.match(prompt.user, /no source found/i);
 });
 
-test('resolveUsedSources associe les indices 1-based et ignore les hors-bornes', () => {
+test('resolveUsedSources maps 1-based indexes and ignores out-of-range entries', () => {
   const used = resolveUsedSources([2, 1, 1, 5], research.sources);
   assert.deepEqual(
     used.map((s) => s.url),
@@ -123,7 +123,7 @@ test('resolveUsedSources associe les indices 1-based et ignore les hors-bornes',
 });
 
 test(
-  'forecastMarket : une estimation complète, sourcée et indépendante du prix',
+  'forecastMarket: a complete, sourced estimate independent of the price',
   withLlmEnv(async () => {
     const calls = [];
     const result = await forecastMarket(market(), {
@@ -135,8 +135,8 @@ test(
           return JSON.stringify({
             probability: 58,
             confidence: 64,
-            summary: 'Les cours approchent le seuil et les volumes restent soutenus.',
-            factors: ['Cours proche du seuil', 'Volatilité élevée'],
+            summary: 'Prices approach the threshold and volumes remain strong.',
+            factors: ['Price near threshold', 'High volatility'],
             sources: [1],
           });
         },
@@ -153,12 +153,12 @@ test(
     assert.equal(result.research.provider, 'google');
     assert.equal(result.research.count, 2);
     assert.equal(result.research.ok, true);
-    assert.match(calls[0].user, /SOURCES D'ACTUALITÉ \(2\)/);
+    assert.match(calls[0].user, /NEWS SOURCES \(2\)/);
   }),
 );
 
 test(
-  'forecastMarket retente une fois si le modèle répond un JSON invalide',
+  'forecastMarket retries once if the model returns invalid JSON',
   withLlmEnv(async () => {
     let calls = 0;
     const result = await forecastMarket(market(), {
@@ -166,9 +166,9 @@ test(
         researchMarket: async () => research,
         chat: async ({ user }) => {
           calls += 1;
-          if (calls === 1) return 'Je pense autour de 60 %.';
-          assert.match(user, /réponse précédente était invalide/i);
-          return '{"probability": 61, "confidence": 55, "summary": "Deuxième essai valide.", "sources": [2]}';
+          if (calls === 1) return 'I think around 60%.';
+          assert.match(user, /previous answer was invalid/i);
+          return '{"probability": 61, "confidence": 55, "summary": "Second valid attempt.", "sources": [2]}';
         },
       },
     });
@@ -179,7 +179,7 @@ test(
 );
 
 test(
-  'forecastMarket échoue proprement après deux réponses invalides',
+  'forecastMarket fails cleanly after two invalid answers',
   withLlmEnv(async () => {
     let calls = 0;
     await assert.rejects(
@@ -189,7 +189,7 @@ test(
             researchMarket: async () => research,
             chat: async () => {
               calls += 1;
-              return 'toujours pas du JSON';
+              return 'still not JSON';
             },
           },
         }),
@@ -199,7 +199,7 @@ test(
   }),
 );
 
-test('sans clé ni endpoint local, aucune estimation n’est tentée', async () => {
+test('without a key or local endpoint, no estimate is attempted', async () => {
   const saved = {
     LLM_API_KEY: process.env.LLM_API_KEY,
     OPENAI_API_KEY: process.env.OPENAI_API_KEY,
@@ -224,7 +224,7 @@ test('sans clé ni endpoint local, aucune estimation n’est tentée', async () 
         }),
       LlmNotConfiguredError,
     );
-    assert.equal(called, false, 'aucun appel modèle ne doit partir sans configuration');
+    assert.equal(called, false, 'no model call must go out without configuration');
   } finally {
     for (const [key, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[key];
@@ -233,7 +233,7 @@ test('sans clé ni endpoint local, aucune estimation n’est tentée', async () 
   }
 });
 
-test('un endpoint local est considéré configuré sans clé', () => {
+test('a local endpoint is considered configured without a key', () => {
   const saved = { LLM_API_KEY: process.env.LLM_API_KEY, OPENAI_API_KEY: process.env.OPENAI_API_KEY, LLM_BASE_URL: process.env.LLM_BASE_URL };
   delete process.env.LLM_API_KEY;
   delete process.env.OPENAI_API_KEY;

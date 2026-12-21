@@ -1,6 +1,6 @@
 /**
- * Surface web du tableau de bord : pages servies, API en lecture seule,
- * rigueur de l'état quand l'IA n'est pas configurée, et intégrité du registre.
+ * Dashboard web surface: served pages, read-only API, status accuracy
+ * when AI is not configured, and ledger integrity.
  */
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -41,7 +41,7 @@ function seedDir() {
     url: 'https://polymarket.com/market/will-x',
     question: 'Will X happen?',
     eventTitle: 'Event X',
-    category: { slug: 'politique', label: 'Politique', tag: 'politics' },
+    category: { slug: 'politics', label: 'Politics', tag: 'politics' },
     outcomeLabel: 'Yes',
     otherOutcomeLabel: 'No',
     isYesNo: true,
@@ -62,8 +62,8 @@ function seedDir() {
     change1w: 0.05,
     endDate: '2027-01-01T00:00:00Z',
     startDate: null,
-    description: 'Règles complètes du marché X.',
-    rulesSnippet: 'Règles complètes du marché X.',
+    description: 'Complete rules for market X.',
+    rulesSnippet: 'Complete rules for market X.',
     resolutionSource: 'https://example.com/source',
     negRisk: false,
     tags: ['politics'],
@@ -111,7 +111,7 @@ function seedDir() {
       fetchedAt: NOW,
       markets: [m1, m2],
       categories: [
-        { slug: 'politique', label: 'Politique', tag: 'politics', count: 1 },
+        { slug: 'politics', label: 'Politics', tag: 'politics', count: 1 },
         { slug: 'crypto', label: 'Crypto', tag: 'crypto', count: 1 },
       ],
       errors: [],
@@ -125,7 +125,7 @@ function seedDir() {
       nextRefreshAt: '2026-12-20T09:10:00.000Z',
       lastError: null,
       lastRun: { mode: 'auto', newPredictions: 0, resolutionsRecorded: 0, alertsCreated: 0 },
-      ai: { configured: false, lastRunAt: null, lastError: null, skipped: 'IA non configurée' },
+      ai: { configured: false, lastRunAt: null, lastError: null, skipped: 'AI not configured' },
     }),
   );
   writeFileSync(
@@ -138,7 +138,7 @@ function seedDir() {
         marketSlug: 'will-x',
         question: 'Will X happen?',
         createdAt: NOW,
-        text: 'Le marché a bougé de +10 pts.',
+        text: 'The market moved by +10 pts.',
       },
     ]),
   );
@@ -151,15 +151,15 @@ function seedDir() {
       isYesNo: true,
       outcomeLabel: 'Yes',
       otherOutcomeLabel: 'No',
-      category: { slug: 'politique', label: 'Politique' },
+      category: { slug: 'politics', label: 'Politics' },
       marketProbability: 0.42,
       aiProbability: 0.62,
       confidence: 0.7,
-      rationale: 'Parce que les faits vont dans ce sens.',
-      factors: ['Fait A'],
-      sources: [{ title: 'Source A', url: 'https://example.com/a', source: 'Fil', publishedAt: null }],
+      rationale: 'Because the facts point that way.',
+      factors: ['Fact A'],
+      sources: [{ title: 'Source A', url: 'https://example.com/a', source: 'Wire', publishedAt: null }],
       model: 'stub @ local',
-      research: { provider: 'google', providerLabel: 'Google Actualités', query: 'X happen', count: 1, ok: true },
+      research: { provider: 'google', providerLabel: 'Google News', query: 'X happen', count: 1, ok: true },
       marketEndDate: '2027-01-01T00:00:00Z',
       createdAt: '2026-12-20T08:00:00.000Z',
       snapshot: { price: 0.42, outcomeIndex: 0 },
@@ -176,7 +176,7 @@ function seedDir() {
       marketProbability: 0.5,
       aiProbability: 0.8,
       confidence: 0.6,
-      rationale: 'Prédiction passée.',
+      rationale: 'Past prediction.',
       marketEndDate: '2026-12-10T00:00:00Z',
       createdAt: '2026-12-01T00:00:00.000Z',
       snapshot: { price: 0.5, outcomeIndex: 0 },
@@ -199,8 +199,8 @@ function seedDir() {
   return dir;
 }
 
-async function withServer(dir, run) {
-  const server = createServer({ dir });
+async function withServer(dir, run, options = {}) {
+  const server = createServer({ dir, ...options });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
@@ -211,7 +211,90 @@ async function withServer(dir, run) {
   }
 }
 
-test('les pages, ressources et routes SPA sont servies avec les en-têtes de sûreté', async () => {
+/** Stubbed refresh dependencies: one tracked market, no network. */
+function aiRefreshDeps({ gate = null } = {}) {
+  const event = {
+    id: 'e1',
+    title: 'Event X',
+    slug: 'event-x',
+    markets: [
+      {
+        id: '101',
+        question: 'Will X happen?',
+        slug: 'will-x',
+        active: true,
+        closed: false,
+        acceptingOrders: true,
+        outcomes: '["Yes","No"]',
+        outcomePrices: '["0.4","0.6"]',
+        clobTokenIds: '["tok-yes","tok-no"]',
+        endDate: '2027-06-01T00:00:00Z',
+        volume24hr: 50_000,
+        volume1wk: 200_000,
+        liquidityNum: 30_000,
+        description: 'Resolves YES if X happens before the deadline.',
+      },
+    ],
+  };
+  const nowSec = Math.floor(Date.now() / 1000);
+  return {
+    markets: {
+      fetchCategoryEvents: async (tag) => {
+        if (gate) await gate;
+        return tag === 'politics' ? [event] : [];
+      },
+      fetchBook: async () => ({
+        bids: [{ price: 0.39, size: 500 }],
+        asks: [{ price: 0.41, size: 500 }],
+        bestBid: 0.39,
+        bestAsk: 0.41,
+        mid: 0.4,
+        lastTrade: 0.4,
+      }),
+      fetchMidpoint: async () => 0.4,
+      fetchPriceHistory: async () => ({
+        points: [
+          { t: nowSec - 50 * 3600, p: 0.2 },
+          { t: nowSec - 25 * 3600, p: 0.25 },
+          { t: nowSec, p: 0.4 },
+        ],
+        interval: '1w',
+      }),
+    },
+    fetchMarketResolution: async () => ({ closed: false, resolved: false }),
+    chat: async () =>
+      JSON.stringify({
+        probability: 62,
+        confidence: 70,
+        summary: 'Recent news supports this outcome.',
+        factors: ['Factor A', 'Factor B'],
+        sources: [1],
+      }),
+    researchMarket: async () => ({
+      ok: true,
+      provider: 'google',
+      providerLabel: 'Google News',
+      query: 'X happen',
+      sources: [
+        { title: 'Article one', url: 'https://example.com/1', source: 'Wire', publishedAt: null },
+        { title: 'Article two', url: 'https://example.com/2', source: 'Wire', publishedAt: null },
+      ],
+      fetchedAt: new Date().toISOString(),
+    }),
+  };
+}
+
+async function waitForAiJob(base, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const status = await (await fetch(`${base}/api/status`)).json();
+    if (status.aiJob && status.aiJob.status !== 'running') return status.aiJob;
+    if (Date.now() > deadline) throw new Error('The AI job did not finish in time.');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+test('pages, assets and SPA routes are served with security headers', async () => {
   const dir = seedDir();
   try {
     await withServer(dir, async (base) => {
@@ -221,10 +304,11 @@ test('les pages, ressources et routes SPA sont servies avec les en-têtes de sû
       assert.match(home.headers.get('content-security-policy'), /default-src 'self'/);
       const html = await home.text();
       assert.match(html, /Polymarket Predict/);
-      assert.match(html, /Ce n'est pas un conseil financier/);
+      assert.match(html, /This is not financial advice/);
       assert.match(html, /href="\/app.css"/);
+      assert.match(html, /href="\/chat" data-nav="\/chat"/);
 
-      for (const spaPath of ['/marches', '/historique', '/alertes', '/methodologie', '/marche/will-x']) {
+      for (const spaPath of ['/chat', '/markets', '/history', '/alerts', '/methodology', '/market/will-x']) {
         const res = await fetch(`${base}${spaPath}`);
         assert.equal(res.status, 200, spaPath);
         assert.match(await res.text(), /<main id="app"/);
@@ -237,10 +321,10 @@ test('les pages, ressources et routes SPA sont servies avec les en-têtes de sû
       assert.equal(js.status, 200);
       assert.match(js.headers.get('content-type'), /javascript/);
 
-      const legacy = await fetch(`${base}/demander`);
+      const legacy = await fetch(`${base}/ask`);
       assert.equal(legacy.status, 200);
-      assert.match(await legacy.text(), /Posez une question de prédiction/);
-      assert.equal((await fetch(`${base}/demander/sequence.js`)).status, 200);
+      assert.match(await legacy.text(), /Ask a prediction question/);
+      assert.equal((await fetch(`${base}/ask/sequence.js`)).status, 200);
 
       assert.equal((await fetch(`${base}/nope`)).status, 404);
       assert.equal((await fetch(`${base}/api/nope`)).status, 404);
@@ -251,7 +335,7 @@ test('les pages, ressources et routes SPA sont servies avec les en-têtes de sû
   }
 });
 
-test('l’API est en lecture seule : aucune méthode d’écriture n’est acceptée', async () => {
+test('the API is read-only: no write method is accepted', async () => {
   const dir = seedDir();
   const before = readFileSync(ledgerFile(dir), 'utf8');
   try {
@@ -267,16 +351,16 @@ test('l’API est en lecture seule : aucune méthode d’écriture n’est accep
         assert.equal(res.status, 405, `${method} ${url}`);
         const body = await res.json();
         assert.equal(body.ok, false);
-        assert.match(body.error, /lecture seule|non autorisée/i);
+        assert.match(body.error, /read-only|not allowed/i);
       }
     });
-    assert.equal(readFileSync(ledgerFile(dir), 'utf8'), before, 'le registre n’a pas été modifié');
+    assert.equal(readFileSync(ledgerFile(dir), 'utf8'), before, 'the ledger was not modified');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('/api/status expose l’état réel, dont l’absence d’IA', async () => {
+test('/api/status exposes the real state, including the absence of AI', async () => {
   const dir = seedDir();
   try {
     await withServer(dir, async (base) => {
@@ -301,7 +385,7 @@ test('/api/status expose l’état réel, dont l’absence d’IA', async () => 
   }
 });
 
-test('/api/markets liste les marchés avec leur dernière prédiction et filtre', async () => {
+test('/api/markets lists markets with their latest prediction and filters', async () => {
   const dir = seedDir();
   try {
     await withServer(dir, async (base) => {
@@ -326,7 +410,7 @@ test('/api/markets liste les marchés avec leur dernière prédiction et filtre'
       const search = await (await fetch(`${base}/api/markets?q=btc`)).json();
       assert.deepEqual(search.markets.map((m) => m.id), ['202']);
 
-      const none = await (await fetch(`${base}/api/markets?category=politique&q=btc`)).json();
+      const none = await (await fetch(`${base}/api/markets?category=politics&q=btc`)).json();
       assert.equal(none.markets.length, 0);
     });
   } finally {
@@ -334,7 +418,7 @@ test('/api/markets liste les marchés avec leur dernière prédiction et filtre'
   }
 });
 
-test('/api/markets/:slug détaille un marché suivi ou un marché clôturé du registre', async () => {
+test('/api/markets/:slug details a tracked market or a closed ledger market', async () => {
   const dir = seedDir();
   try {
     await withServer(dir, async (base) => {
@@ -342,14 +426,14 @@ test('/api/markets/:slug détaille un marché suivi ou un marché clôturé du r
       assert.equal(res.status, 200);
       const data = await res.json();
       assert.equal(data.market.slug, 'will-x');
-      assert.equal(data.market.description, 'Règles complètes du marché X.');
+      assert.equal(data.market.description, 'Complete rules for market X.');
       assert.equal(data.fromLedgerOnly, false);
       assert.equal(data.predictions.length, 1);
       assert.equal(data.predictions[0].status, 'pending');
-      assert.equal(data.predictions[0].rationale, 'Parce que les faits vont dans ce sens.');
+      assert.equal(data.predictions[0].rationale, 'Because the facts point that way.');
       assert.equal(data.resolution, null);
 
-      // Marché résolu, absent du cache mais présent dans le registre.
+      // Resolved market, absent from the cache but present in the ledger.
       const old = await (await fetch(`${base}/api/markets/old-market`)).json();
       assert.equal(old.fromLedgerOnly, true);
       assert.equal(old.market.question, 'Will old market resolve?');
@@ -365,7 +449,7 @@ test('/api/markets/:slug détaille un marché suivi ou un marché clôturé du r
   }
 });
 
-test('/api/history expose Brier, calibration et journal à partir du registre vérifié', async () => {
+test('/api/history exposes Brier, calibration and journal from the verified ledger', async () => {
   const dir = seedDir();
   try {
     await withServer(dir, async (base) => {
@@ -383,7 +467,7 @@ test('/api/history expose Brier, calibration et journal à partir du registre v�
       assert.equal(data.stats.aiWins, 1);
 
       assert.equal(data.predictions.length, 2);
-      assert.equal(data.predictions[0].marketSlug, 'will-x', 'la plus récente d’abord');
+      assert.equal(data.predictions[0].marketSlug, 'will-x', 'most recent first');
       assert.equal(data.predictions[0].status, 'pending');
       assert.equal(data.predictions[1].status, 'resolved');
       assert.equal(data.predictions[1].aiBrier, 0.04);
@@ -393,7 +477,7 @@ test('/api/history expose Brier, calibration et journal à partir du registre v�
   }
 });
 
-test('/api/history signale un registre altéré et n’utilise que le préfixe intègre', async () => {
+test('/api/history reports a tampered ledger and uses only the intact prefix', async () => {
   const dir = seedDir();
   try {
     const lines = readFileSync(ledgerFile(dir), 'utf8').trim().split('\n');
@@ -413,7 +497,7 @@ test('/api/history signale un registre altéré et n’utilise que le préfixe i
   }
 });
 
-test('/api/alerts renvoie les alertes et les seuils actifs', async () => {
+test('/api/alerts returns alerts and active thresholds', async () => {
   const dir = seedDir();
   try {
     await withServer(dir, async (base) => {
@@ -426,6 +510,138 @@ test('/api/alerts renvoie les alertes et les seuils actifs', async () => {
       assert.equal(data.thresholds.cooldownHours, 6);
     });
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('POST /api/ai/estimate validates its input and reports unconfigured AI', async () => {
+  const dir = seedDir();
+  try {
+    await withServer(dir, async (base) => {
+      const url = `${base}/api/ai/estimate`;
+      const post = (body, headers = { 'content-type': 'application/json' }) =>
+        fetch(url, { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) });
+
+      const notAllowed = await fetch(url);
+      assert.equal(notAllowed.status, 405);
+      assert.match((await notAllowed.json()).error, /POST/i);
+
+      const wrongType = await post({}, { 'content-type': 'text/plain' });
+      assert.equal(wrongType.status, 415);
+      assert.match((await wrongType.json()).error, /Content-Type/i);
+
+      const badJson = await post('{not json');
+      assert.equal(badJson.status, 400);
+      assert.match((await badJson.json()).error, /JSON/i);
+
+      const badSlug = await post({ slug: 42 });
+      assert.equal(badSlug.status, 400);
+      assert.match((await badSlug.json()).error, /market identifier/i);
+
+      const unknown = await post({ slug: 'nope' });
+      assert.equal(unknown.status, 404);
+      assert.match((await unknown.json()).error, /Unknown tracked market/i);
+
+      const single = await post({ slug: 'will-x' });
+      assert.equal(single.status, 503);
+      assert.match((await single.json()).error, /LLM_API_KEY/);
+
+      const batch = await post({});
+      assert.equal(batch.status, 503);
+      assert.match((await batch.json()).error, /LLM_API_KEY/);
+
+      const status = await (await fetch(`${base}/api/status`)).json();
+      assert.equal(status.aiJob, null, 'a refused request never starts a job');
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('POST /api/ai/estimate runs an on-demand forecast in the background and chains it', async () => {
+  const dir = seedDir();
+  const saved = {
+    LLM_API_KEY: process.env.LLM_API_KEY,
+    OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+    LLM_BASE_URL: process.env.LLM_BASE_URL,
+    LLM_MODEL: process.env.LLM_MODEL,
+  };
+  process.env.LLM_API_KEY = 'test-key';
+  delete process.env.OPENAI_API_KEY;
+  process.env.LLM_BASE_URL = 'https://api.openai.com/v1';
+  process.env.LLM_MODEL = 'stub-model';
+
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  try {
+    await withServer(
+      dir,
+      async (base) => {
+        const url = `${base}/api/ai/estimate`;
+        const post = (body) =>
+          fetch(url, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+
+        const res = await post({ slug: 'will-x' });
+        assert.equal(res.status, 202);
+        const started = await res.json();
+        assert.equal(started.ok, true);
+        assert.equal(started.job.slug, 'will-x');
+        assert.equal(started.job.status, 'running');
+
+        const conflict = await post({ slug: 'will-x' });
+        assert.equal(conflict.status, 409);
+        const conflictBody = await conflict.json();
+        assert.equal(conflictBody.ok, false);
+        assert.equal(conflictBody.job.id, started.job.id);
+        assert.match(conflictBody.error, /already running/i);
+
+        const pending = await (await fetch(`${base}/api/status`)).json();
+        assert.equal(pending.aiJob.status, 'running');
+        assert.equal(pending.aiJob.slug, 'will-x');
+
+        release();
+        const job = await waitForAiJob(base);
+        assert.equal(job.status, 'done');
+        assert.equal(job.estimated, 1);
+        assert.equal(job.error, null);
+        assert.ok(job.finishedAt);
+
+        const detail = await (await fetch(`${base}/api/markets/will-x`)).json();
+        assert.equal(detail.predictions.length, 2, 'the estimate is appended to the ledger');
+        const added = detail.predictions.find((p) => p.rationale === 'Recent news supports this outcome.');
+        assert.ok(added, 'the on-demand prediction is visible');
+        assert.equal(added.aiProbability, 0.62);
+        assert.equal(added.marketProbability, 0.4);
+        assert.equal(added.marketSlug, 'will-x');
+
+        const history = await (await fetch(`${base}/api/history`)).json();
+        assert.equal(history.integrity.valid, true);
+        assert.equal(history.integrity.predictions, 3);
+
+        // A batch request (no slug) estimates the next due markets; here the
+        // only tracked market was just estimated, so there is no candidate.
+        const batchRes = await post({});
+        assert.equal(batchRes.status, 202);
+        const batchStarted = await batchRes.json();
+        assert.equal(batchStarted.job.slug, null);
+        const batchJob = await waitForAiJob(base);
+        assert.equal(batchJob.status, 'done');
+        assert.equal(batchJob.estimated, 0);
+        assert.match(batchJob.message, /No market is due/i);
+      },
+      { refreshDeps: aiRefreshDeps({ gate }) },
+    );
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
     rmSync(dir, { recursive: true, force: true });
   }
 });

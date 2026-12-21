@@ -1,17 +1,16 @@
 /**
- * Couche HTTP (zéro dépendance) pour parler aux API Polymarket.
+ * HTTP layer (zero dependency) for talking to Polymarket APIs.
  *
- * Deux problèmes réels que ce fichier règle :
+ * Two real problems this file solves:
  *
- * 1. DNS. En France, certains FAI (et filtres parentaux) redirigent
- *    polymarket.com vers une page « offre illégale » (ANJ). La connexion TLS
- *    échoue alors avec une erreur de certificat incompréhensible. On résout
- *    donc les hôtes par DNS-over-HTTPS (Cloudflare puis Google) AVANT de
- *    connecter, avec repli sur le DNS système. C'est le comportement par
- *    défaut : aucune option à passer.
+ * 1. DNS. In France, some ISPs (and parental filters) redirect
+ *    polymarket.com to an "illegal offering" page (ANJ). The TLS connection
+ *    then fails with a confusing certificate error. We therefore resolve
+ *    hosts via DNS-over-HTTPS (Cloudflare then Google) BEFORE connecting,
+ *    with fallback to system DNS. This is the default behavior: no option needed.
  *
- * 2. Erreurs. Un « fetch failed » ne dit rien. Ici on remonte le statut HTTP,
- *    le corps de la réponse et une piste de diagnostic.
+ * 2. Errors. A "fetch failed" says nothing. Here we surface HTTP status,
+ *    response body and a diagnostic hint.
  */
 import http from 'node:http';
 import https from 'node:https';
@@ -20,7 +19,7 @@ const DEFAULT_TIMEOUT_MS = Number(process.env.POLYMARKET_TIMEOUT_MS || 20_000);
 const USER_AGENT = 'polymarket-predict/1.0 (+cli; node)';
 const DNS_TTL_MS = 10 * 60_000;
 
-/** Fournisseurs DoH essayés dans l'ordre (joignables par IP, donc non filtrés). */
+/** DoH providers tried in order (reachable by IP, therefore unfiltered). */
 const DOH_PROVIDERS = [
   { ip: '1.1.1.1', host: 'cloudflare-dns.com' },
   { ip: '8.8.8.8', host: 'dns.google' },
@@ -41,8 +40,8 @@ export class HttpError extends Error {
 }
 
 /**
- * Surcharge manuelle optionnelle : POLYMARKET_RESOLVE="host=ip,host=ip".
- * Prioritaire sur le DoH (utile si un CDN change ou en réseau d'entreprise).
+ * Optional manual override: POLYMARKET_RESOLVE="host=ip,host=ip".
+ * Takes priority over DoH (useful if a CDN changes or on corporate networks).
  */
 export function resolveOverrides(raw = process.env.POLYMARKET_RESOLVE) {
   const map = {};
@@ -57,8 +56,8 @@ export function resolveOverrides(raw = process.env.POLYMARKET_RESOLVE) {
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 
 /**
- * Schéma, port et SNI d'une URL. Les hôtes distants gardent HTTPS/443 ; une
- * URL locale explicite (http://127.0.0.1:11434/v1) garde son schéma et son port.
+ * Scheme, port and SNI for a URL. Remote hosts keep HTTPS/443; an explicit
+ * local URL (http://127.0.0.1:11434/v1) keeps its scheme and port.
  */
 export function endpointFor(rawUrl) {
   const target = new URL(rawUrl);
@@ -67,7 +66,7 @@ export function endpointFor(rawUrl) {
     secure,
     host: target.hostname,
     port: target.port ? Number(target.port) : secure ? 443 : 80,
-    // Node refuse un SNI qui est une IP (et le signale) : on ne l'envoie pas.
+    // Node rejects an SNI that is an IP (and warns): do not send it.
     servername: secure && !IPV4.test(target.hostname) ? target.hostname : undefined,
   };
 }
@@ -83,7 +82,7 @@ function fixedLookup(ip) {
   };
 }
 
-/** Requête DoH JSON (RFC 8484 en mode ?dns-json, comme Cloudflare/Google). */
+/** DoH JSON query (RFC 8484 in ?dns-json mode, like Cloudflare/Google). */
 function dohQuery(provider, name, { timeoutMs = 3500 } = {}) {
   return new Promise((resolve, reject) => {
     const path = `/dns-query?name=${encodeURIComponent(name)}&type=A`;
@@ -110,7 +109,7 @@ function dohQuery(provider, name, { timeoutMs = 3500 } = {}) {
             const data = JSON.parse(Buffer.concat(chunks).toString('utf8'));
             const answer = Array.isArray(data.Answer) ? data.Answer : [];
             const record = answer.find((a) => a.type === 1 && /^\d{1,3}(\.\d{1,3}){3}$/.test(a.data));
-            return record ? resolve(record.data) : reject(new Error('DoH sans enregistrement A'));
+            return record ? resolve(record.data) : reject(new Error('DoH returned no A record'));
           } catch (err) {
             return reject(err);
           }
@@ -124,14 +123,14 @@ function dohQuery(provider, name, { timeoutMs = 3500 } = {}) {
 }
 
 /**
- * Résout un hôte : override explicite → cache → DoH → DNS système (null).
- * @returns {Promise<string|null>} IP ou null si on laisse Node résoudre.
+ * Resolve a host: explicit override → cache → DoH → system DNS (null).
+ * @returns {Promise<string|null>} IP, or null to let Node resolve it.
  */
 async function resolveHost(hostname) {
   const overrides = resolveOverrides();
   if (overrides[hostname]) return overrides[hostname];
 
-  // Une IP (ou localhost) n'a rien à résoudre : le DoH ne sert qu'aux noms.
+  // An IP (or localhost) needs no resolution: DoH is only for names.
   if (IPV4.test(hostname) || hostname === 'localhost') return null;
 
   const cached = dnsCache.get(hostname);
@@ -146,18 +145,18 @@ async function resolveHost(hostname) {
       dnsCache.set(hostname, { ip, at: Date.now() });
       return ip;
     } catch {
-      // Fournisseur suivant.
+      // Try the next provider.
     }
   }
 
   if (mode === 'doh') {
-    throw new HttpError(`Résolution DoH impossible pour ${hostname}`, {
+    throw new HttpError(`DoH resolution failed for ${hostname}`, {
       url: `https://${hostname}`,
       code: 'DOH_FAILED',
-      hint: 'Essayez POLYMARKET_DNS=system ou vérifiez votre connexion.',
+      hint: 'Try POLYMARKET_DNS=system or check your connection.',
     });
   }
-  return null; // repli silencieux sur le DNS système
+  return null; // silent fallback to system DNS
 }
 
 function networkHint(host, err) {
@@ -168,11 +167,11 @@ function networkHint(host, err) {
   );
   if (!suspicious) return null;
   return (
-    `Connexion à ${host} impossible ou non fiable (${code || msg}).\n` +
-    `Cause fréquente en France : le DNS du FAI renvoie une page de blocage ANJ ("offre illégale").\n` +
-    `L'outil tente déjà un DNS-over-HTTPS. Vous pouvez forcer les IP réelles :\n` +
+    `Could not connect to ${host} or connection is untrusted (${code || msg}).\n` +
+    `Common cause in France: ISP DNS returns an ANJ block page ("illegal offering").\n` +
+    `The tool already tries DNS-over-HTTPS. You can force the real IPs:\n` +
     `  nslookup ${host} 1.1.1.1\n` +
-    `  POLYMARKET_RESOLVE="${host}=<ip>" node src/index.js "votre question"`
+    `  POLYMARKET_RESOLVE="${host}=<ip>" node src/index.js "your question"`
   );
 }
 
@@ -212,7 +211,7 @@ function requestOnce(url, { timeoutMs, ip, method = 'GET', payload = null, heade
       },
     );
     req.on('timeout', () =>
-      req.destroy(new HttpError(`Délai dépassé après ${timeoutMs} ms`, { url, code: 'ETIMEDOUT' })),
+      req.destroy(new HttpError(`Timed out after ${timeoutMs} ms`, { url, code: 'ETIMEDOUT' })),
     );
     req.on('error', reject);
     if (body) req.write(body);
@@ -222,7 +221,67 @@ function requestOnce(url, { timeoutMs, ip, method = 'GET', payload = null, heade
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function requestRaw(url, { timeoutMs = DEFAULT_TIMEOUT_MS, retries = 1, method = 'GET', payload = null, headers = {}, accept = 'application/json' }) {
+/** True inside Cloudflare Workers (Sites hosting): use the runtime fetch. */
+function isWorkersRuntime() {
+  return typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers';
+}
+
+async function requestRawWorkers(url, { timeoutMs = DEFAULT_TIMEOUT_MS, retries = 1, method = 'GET', payload = null, headers = {}, accept = 'application/json' }) {
+  const target = new URL(url);
+  let lastError = null;
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: {
+          accept,
+          'user-agent': USER_AGENT,
+          ...(payload ? { 'content-type': 'application/json' } : {}),
+          ...headers,
+        },
+        body: payload ? JSON.stringify(payload) : undefined,
+        signal: controller.signal,
+      });
+      const body = await res.text();
+      clearTimeout(timer);
+      if (res.status >= 200 && res.status < 300) {
+        return { body, status: res.status, headers: Object.fromEntries(res.headers) };
+      }
+      if ((res.status === 429 || res.status >= 500) && attempt < retries) {
+        lastError = new HttpError(`HTTP ${res.status}`, { url, status: res.status, body: body.slice(0, 300) });
+        await sleep(500 * (attempt + 1));
+        continue;
+      }
+      throw new HttpError(`HTTP ${res.status} on ${target.host}`, {
+        url,
+        status: res.status,
+        body: body.slice(0, 300),
+      });
+    } catch (err) {
+      clearTimeout(timer);
+      if (err instanceof HttpError && err.status) throw err;
+      lastError = err;
+      if (attempt < retries) {
+        await sleep(400 * (attempt + 1));
+        continue;
+      }
+    }
+  }
+  throw new HttpError(`Request to ${target.host} failed: ${lastError?.message || 'unknown error'}`, {
+    url,
+    code: lastError?.code || null,
+    hint: null,
+  });
+}
+
+async function requestRaw(url, options) {
+  if (isWorkersRuntime()) return requestRawWorkers(url, options);
+  return requestRawNode(url, options);
+}
+
+async function requestRawNode(url, { timeoutMs = DEFAULT_TIMEOUT_MS, retries = 1, method = 'GET', payload = null, headers = {}, accept = 'application/json' }) {
   const target = new URL(url);
   const ip = await resolveHost(target.hostname);
   let lastError = null;
@@ -246,7 +305,7 @@ async function requestRaw(url, { timeoutMs = DEFAULT_TIMEOUT_MS, retries = 1, me
         continue;
       }
 
-      throw new HttpError(`HTTP ${res.status} sur ${target.host}`, {
+      throw new HttpError(`HTTP ${res.status} on ${target.host}`, {
         url,
         status: res.status,
         body: res.body.slice(0, 300),
@@ -261,7 +320,7 @@ async function requestRaw(url, { timeoutMs = DEFAULT_TIMEOUT_MS, retries = 1, me
     }
   }
 
-  throw new HttpError(`Échec de la requête vers ${target.host} : ${lastError?.message || 'erreur inconnue'}`, {
+  throw new HttpError(`Request to ${target.host} failed: ${lastError?.message || 'unknown error'}`, {
     url,
     code: lastError?.code || null,
     hint: networkHint(target.host, lastError),
@@ -273,21 +332,21 @@ async function requestJson(url, options) {
   try {
     return JSON.parse(res.body);
   } catch {
-    throw new HttpError('Réponse non-JSON reçue', {
+    throw new HttpError('Non-JSON response received', {
       url,
       status: res.status,
       body: res.body.slice(0, 300),
-      hint: 'Page HTML inattendue (proxy, blocage DNS ou panne de l\'API).',
+      hint: 'Unexpected HTML page (proxy, DNS block, or API outage).',
     });
   }
 }
 
-/** GET JSON avec un retry léger sur 429/5xx et sur erreurs réseau. */
+/** GET JSON with light retry on 429/5xx and network errors. */
 export async function getJson(url, { timeoutMs = DEFAULT_TIMEOUT_MS, retries = 1, headers = {} } = {}) {
   return requestJson(url, { timeoutMs, retries, method: 'GET', headers });
 }
 
-/** GET texte brut (flux RSS, XML) avec la même résolution DoH et les mêmes reprises. */
+/** GET raw text (RSS/XML feed) with the same DoH resolution and retries. */
 export async function getText(url, { timeoutMs = DEFAULT_TIMEOUT_MS, retries = 1, headers = {} } = {}) {
   const res = await requestRaw(url, {
     timeoutMs,
@@ -299,12 +358,12 @@ export async function getText(url, { timeoutMs = DEFAULT_TIMEOUT_MS, retries = 1
   return res.body;
 }
 
-/** POST JSON (API compatibles OpenAI). */
+/** POST JSON (OpenAI-compatible APIs). */
 export async function postJson(url, payload, { timeoutMs = DEFAULT_TIMEOUT_MS, retries = 0, headers = {} } = {}) {
   return requestJson(url, { timeoutMs, retries, method: 'POST', payload, headers });
 }
 
-/** Comme getJson mais renvoie null sur 4xx (endpoint optionnel indisponible). */
+/** Like getJson but returns null on 4xx (optional endpoint unavailable). */
 export async function tryGetJson(url, options) {
   try {
     return await getJson(url, options);

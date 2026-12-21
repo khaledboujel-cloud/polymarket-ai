@@ -1,5 +1,5 @@
-/* Une seule page, un seul appel : POST /api/ask renvoie le texte exact du CLI. */
-import { createLatest } from '/demander/sequence.js';
+/* Single page, single call: POST /api/ask returns the exact CLI text. */
+import { createLatest } from '/ask/sequence.js';
 
 const form = document.getElementById('ask');
 const input = document.getElementById('q');
@@ -14,9 +14,9 @@ const asked = document.getElementById('asked');
 const answer = document.getElementById('answer');
 
 const BADGES = {
-  field: 'Classement',
-  binary: 'Marché binaire',
-  none: 'Aucun marché',
+  field: 'Ranking',
+  binary: 'Binary market',
+  none: 'No market',
 };
 
 const latest = createLatest();
@@ -27,7 +27,7 @@ function escapeHtml(text) {
   return text.replace(/[&<>"']/g, (char) => ESCAPES[char]);
 }
 
-/** Échappe le texte du CLI, puis rend cliquables les seuls liens Polymarket. */
+/** Escapes the CLI text, then turns only Polymarket links into clickable links. */
 function linkify(text) {
   return escapeHtml(text).replace(/https:\/\/polymarket\.com\/[^\s<]+/g, (url) => {
     return `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`;
@@ -35,14 +35,14 @@ function linkify(text) {
 }
 
 function setState(state) {
-  // Les puces restent actives pendant l'attente : cliquer la deuxième annule
-  // la première demande. Désactivées, le clic serait avalé et la réponse
-  // affichée resterait celle de la question précédente.
+  // Chips stay active while waiting: clicking the second one cancels the
+  // first request. If disabled, the click would be swallowed and the displayed
+  // answer would remain the one for the previous question.
   loading.hidden = state !== 'loading';
   errorBox.hidden = state !== 'error';
   result.hidden = state !== 'result';
   submit.disabled = state === 'loading';
-  submit.textContent = state === 'loading' ? 'Interrogation…' : 'Demander';
+  submit.textContent = state === 'loading' ? 'Querying…' : 'Ask';
   form.setAttribute('aria-busy', state === 'loading' ? 'true' : 'false');
 }
 
@@ -55,9 +55,9 @@ function showError(message, hint) {
 }
 
 function showAnswer(data) {
-  badge.textContent = BADGES[data.kind] || 'Réponse';
+  badge.textContent = BADGES[data.kind] || 'Answer';
   badge.dataset.kind = data.kind || '';
-  asked.textContent = data.question ? `« ${data.question} »` : '';
+  asked.textContent = data.question ? `“${data.question}”` : '';
   answer.innerHTML = linkify(data.text);
   setState('result');
   result.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -73,8 +73,8 @@ async function ask(rawQuestion) {
   input.value = question;
   setState('loading');
 
-  // Chaque demande annule la précédente : une réponse lente ne peut plus
-  // écraser celle d'une question posée après elle.
+  // Each request cancels the previous one: a slow answer can no longer
+  // overwrite the one for a question asked after it.
   const ticket = latest.begin();
   const timer = setTimeout(() => ticket.abort(), 90_000);
 
@@ -90,14 +90,14 @@ async function ask(rawQuestion) {
     try {
       data = await response.json();
     } catch {
-      /* réponse illisible : traitée comme une erreur serveur */
+      /* unreadable response: treated as a server error */
     }
 
     if (!latest.isLatest(ticket.id)) return;
 
     if (!response.ok || !data || data.ok !== true) {
       showError(
-        data?.error || `Le serveur a répondu ${response.status}.`,
+        data?.error || `The server responded ${response.status}.`,
         data?.hint || null,
       );
       return;
@@ -107,11 +107,11 @@ async function ask(rawQuestion) {
   } catch (err) {
     if (!latest.isLatest(ticket.id)) return;
     if (err.name === 'AbortError') {
-      showError('La requête a dépassé 90 secondes.', 'Polymarket est peut-être lent : réessayez.');
+      showError('The request exceeded 90 seconds.', 'Polymarket may be slow: try again.');
     } else {
       showError(
-        'Impossible de joindre le serveur local.',
-        'Vérifiez qu’il tourne toujours : npm run web.',
+        'Could not reach the local server.',
+        'Check that it is still running: npm run web.',
       );
     }
   } finally {

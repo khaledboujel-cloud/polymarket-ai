@@ -1,9 +1,9 @@
 /**
- * Une seule réponse à l'écran : chaque demande annule la précédente.
+ * Only one answer on screen: each request cancels the previous one.
  *
- * Le ticket renvoyé par begin() porte l'identité de la demande et son signal.
- * L'appelant ne peint que si isLatest(ticket.id) est encore vrai — une réponse
- * lente ne peut donc plus écraser une question posée après elle.
+ * The ticket returned by begin() carries the request identity and its signal.
+ * The caller only paints if isLatest(ticket.id) is still true — so a slow
+ * answer can no longer overwrite a question asked after it.
  */
 export function createLatest() {
   let sequence = 0;

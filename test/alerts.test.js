@@ -1,6 +1,6 @@
 /**
- * Alertes : seuils de mouvement et d'écart IA/marché, anti-doublon et
- * fusion bornée des alertes existantes.
+ * Alerts: move and AI/market gap thresholds, cooldown and bounded merge of
+ * existing alerts.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -15,7 +15,7 @@ function market(overrides = {}) {
     id: 'm1',
     slug: 'will-x',
     question: 'Will X happen?',
-    category: { slug: 'politique', label: 'Politique' },
+    category: { slug: 'politics', label: 'Politics' },
     price: 0.6,
     change24h: 0,
     change24hBasis: '24h',
@@ -41,7 +41,7 @@ function prediction(overrides = {}) {
   };
 }
 
-test('un mouvement de 24 h au-dessus du seuil crée une alerte', () => {
+test('a 24h move above the threshold creates an alert', () => {
   const { created, alerts } = buildAlerts({
     markets: [market({ price: 0.6, change24h: 0.12, change24hBasis: '24h' })],
     now: NOW,
@@ -52,11 +52,11 @@ test('un mouvement de 24 h au-dessus du seuil crée une alerte', () => {
   assert.equal(created[0].type, 'move');
   assert.equal(created[0].delta, 0.12);
   assert.equal(created[0].direction, 'up');
-  assert.match(created[0].text, /48 % à 60 % en 24 h/);
+  assert.match(created[0].text, /from 48% to 60% in 24h/);
   assert.match(created[0].text, /\+12 pts/);
 });
 
-test('un mouvement sous le seuil ne crée rien', () => {
+test('a move below the threshold creates nothing', () => {
   const { created } = buildAlerts({
     markets: [market({ change24h: 0.05, change24hBasis: '24h' })],
     thresholds: THRESHOLDS,
@@ -65,7 +65,7 @@ test('un mouvement sous le seuil ne crée rien', () => {
   assert.equal(created.length, 0);
 });
 
-test('une baisse forte est signalée comme telle', () => {
+test('a sharp drop is reported as such', () => {
   const { created } = buildAlerts({
     markets: [market({ price: 0.3, change24h: -0.2, change24hBasis: '24h' })],
     thresholds: THRESHOLDS,
@@ -76,7 +76,7 @@ test('une baisse forte est signalée comme telle', () => {
   assert.match(created[0].text, /-20 pts/);
 });
 
-test('l’anti-doublon empêche de répéter la même alerte pendant le délai', () => {
+test('cooldown prevents repeating the same alert during the delay', () => {
   const first = buildAlerts({
     markets: [market({ change24h: 0.12, change24hBasis: '24h' })],
     thresholds: THRESHOLDS,
@@ -101,19 +101,19 @@ test('l’anti-doublon empêche de répéter la même alerte pendant le délai',
   assert.equal(later.alerts.length, 2);
 });
 
-test('un mouvement depuis le relevé précédent est détecté même sans historique 24 h', () => {
+test('a move since the previous snapshot is detected even without 24h history', () => {
   const { created } = buildAlerts({
-    markets: [market({ price: 0.55, change24h: 0.02, change24hBasis: 'historique' })],
+    markets: [market({ price: 0.55, change24h: 0.02, change24hBasis: 'history' })],
     previousMarkets: [market({ price: 0.4 })],
     thresholds: THRESHOLDS,
     now: NOW,
   });
   assert.equal(created.length, 1);
-  assert.match(created[0].text, /relevé précédent/);
+  assert.match(created[0].text, /previous snapshot/);
   assert.equal(created[0].delta, 0.15);
 });
 
-test('un écart IA/marché important et confiant crée une alerte', () => {
+test('a large, confident AI/market gap creates an alert', () => {
   const { created } = buildAlerts({
     newPredictions: [prediction()],
     thresholds: THRESHOLDS,
@@ -122,12 +122,12 @@ test('un écart IA/marché important et confiant crée une alerte', () => {
   assert.equal(created.length, 1);
   assert.equal(created[0].type, 'edge');
   assert.equal(created[0].predictionId, 'p1');
-  assert.match(created[0].text, /62 % contre 40 %/);
+  assert.match(created[0].text, /62% versus 40%/);
   assert.match(created[0].text, /\+22 pts/);
-  assert.match(created[0].text, /confiance 70\/100/);
+  assert.match(created[0].text, /confidence 70\/100/);
 });
 
-test('pas d’alerte d’écart si le seuil ou la confiance n’est pas atteint', () => {
+test('no edge alert when the threshold or confidence is not reached', () => {
   const lowEdge = buildAlerts({ newPredictions: [prediction({ edge: 0.1, aiProbability: 0.5 })], thresholds: THRESHOLDS, now: NOW });
   assert.equal(lowEdge.created.length, 0);
 
@@ -135,14 +135,14 @@ test('pas d’alerte d’écart si le seuil ou la confiance n’est pas atteint'
   assert.equal(lowConf.created.length, 0);
 });
 
-test('une prédiction déjà alertée n’est pas ré-alertée', () => {
+test('an already alerted prediction is not alerted again', () => {
   const first = buildAlerts({ newPredictions: [prediction()], thresholds: THRESHOLDS, now: NOW });
   const second = buildAlerts({ newPredictions: [prediction()], existingAlerts: first.alerts, thresholds: THRESHOLDS, now: NOW });
   assert.equal(second.created.length, 0);
   assert.equal(second.alerts.length, 1);
 });
 
-test('le stock d’alertes est plafonné à 100, les plus récentes d’abord', () => {
+test('the alert store is capped at 100, newest first', () => {
   const existing = Array.from({ length: 100 }, (_, i) => ({
     id: `old-${i}`,
     type: 'move',

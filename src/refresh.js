@@ -1,18 +1,18 @@
 #!/usr/bin/env node
 /**
- * Rafraîchissement planifié — le seul chemin qui écrit dans le cache et le
- * registre. Aucune visite de page n'appelle l'IA : les pages lisent le cache.
+ * Scheduled refresh — the only write path into the cache and ledger.
+ * No page visit calls AI: pages read the cache.
  *
- *   1. Marchés suivis : Gamma (catégories) + CLOB (carnet) + Data API (historique)
- *   2. Résolutions : les marchés prédits clôturés sont consignés dans le registre
- *   3. Cycle IA (si configurée et dû) : recherche web + estimation par marché
- *   4. Alertes : mouvement fort ou écart IA/marché important
- *   5. Cache + statut écrits atomiquement
+ *   1. Tracked markets: Gamma (categories) + CLOB (book) + Data API (history)
+ *   2. Resolutions: closed predicted markets are recorded in the ledger
+ *   3. AI cycle (if configured and due): web research + forecast per market
+ *   4. Alerts: large move or significant AI/market gap
+ *   5. Cache + status written atomically
  *
- * En ligne de commande (cron possible) :
- *   npm run refresh              # un cycle complet
- *   npm run refresh -- --ai      # force le cycle IA
- *   npm run refresh -- --no-ai   # données de marché seulement
+ * Command line (cron-friendly):
+ *   npm run refresh              # one full cycle
+ *   npm run refresh -- --ai      # force the AI cycle
+ *   npm run refresh -- --no-ai   # market data only
  *   npm run refresh -- --only <slug> --ai
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -53,7 +53,7 @@ import {
 } from './alerts.js';
 
 /* ------------------------------------------------------------------ */
-/* Fichiers d'état                                                    */
+/* State files                                                         */
 /* ------------------------------------------------------------------ */
 
 export function marketsFile(dir = dataDir()) {
@@ -89,84 +89,14 @@ export function readStatus(dir = dataDir()) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Décisions pures (testables sans réseau)                             */
+/* Pure decisions (network-free tests)                                 */
 /* ------------------------------------------------------------------ */
 
-/** Le cycle IA est-il dû ? */
-export function isAiDue({
-  lastAiRunAt,
-  now = Date.now(),
-  mode = 'auto',
-  forceAi = false,
-  intervalMinutes = aiRefreshMinutes(),
-}) {
-  if (mode === 'data') return false;
-  if (mode === 'ai' || forceAi) return true;
-  if (!lastAiRunAt) return true;
-  const last = Date.parse(lastAiRunAt);
-  if (!Number.isFinite(last)) return true;
-  return now - last >= intervalMinutes * 60_000;
-}
-
-/** Marchés à estimer lors de ce cycle (couverture d'abord, puis fraîcheur). */
-export function selectAiCandidates({
-  markets = [],
-  predictions = [],
-  now = Date.now(),
-  maxPerCycle = aiMaxPerCycle(),
-  minIntervalMinutes = Math.round(aiMaxPerMarketHours() * 60),
-  moveThreshold = aiReestimateMovePoints(),
-  only = null,
-}) {
-  if (maxPerCycle <= 0) return [];
-  const latestByMarket = new Map();
-  for (const p of predictions) {
-    if (p.type && p.type !== 'prediction') continue;
-    const id = String(p.marketId);
-    const prev = latestByMarket.get(id);
-    if (!prev || Date.parse(p.createdAt) > Date.parse(prev.createdAt)) latestByMarket.set(id, p);
-  }
-  const onlySet = only
-    ? new Set(only.flatMap((v) => [String(v), String(v).toLowerCase()]))
-    : null;
-
-  const pool = [];
-  for (const market of markets) {
-    const endMs = Date.parse(market.endDate || '');
-    if (!Number.isFinite(endMs) || endMs <= now) continue;
-    if (onlySet) {
-      const matches =
-        onlySet.has(String(market.id)) ||
-        onlySet.has(String(market.slug || '').toLowerCase());
-      if (!matches) continue;
-      // Un marché ciblé explicitement (--only) est estimé sans attendre.
-      pool.push({ market, lastMs: 0, moved: true });
-      continue;
-    }
-    const last = latestByMarket.get(String(market.id)) || null;
-    const lastMs = last ? Date.parse(last.createdAt) : null;
-    const moved =
-      last && Number.isFinite(last.marketProbability)
-        ? Math.abs(market.price - last.marketProbability) >= moveThreshold
-        : false;
-    const fresh = lastMs !== null && Number.isFinite(lastMs) && now - lastMs < minIntervalMinutes * 60_000;
-    if (last && fresh && !moved) continue;
-    pool.push({ market, lastMs: lastMs ?? 0, moved });
-  }
-
-  pool.sort((a, b) => {
-    if (a.lastMs !== b.lastMs) return a.lastMs - b.lastMs; // jamais estimés d'abord
-    const va = a.market.volume24h ?? 0;
-    const vb = b.market.volume24h ?? 0;
-    if (vb !== va) return vb - va;
-    return String(a.market.id).localeCompare(String(b.market.id));
-  });
-
-  return pool.slice(0, maxPerCycle).map((entry) => entry.market);
-}
+import { isAiDue, selectAiCandidates } from './selection.js';
+export { isAiDue, selectAiCandidates };
 
 /* ------------------------------------------------------------------ */
-/* Résolutions                                                         */
+/* Resolutions                                                         */
 /* ------------------------------------------------------------------ */
 
 async function resolvePending({ ledger, markets, now, dir, deps, log }) {
@@ -217,7 +147,7 @@ async function resolvePending({ ledger, markets, now, dir, deps, log }) {
       }
     } catch (err) {
       errors.push({ scope: 'resolution', marketId: prediction.marketId, message: err.message });
-      log(`résolution ${prediction.marketId} indisponible : ${err.message}`);
+      log(`resolution ${prediction.marketId} unavailable: ${err.message}`);
     }
   }
   return { done, errors };
@@ -229,8 +159,16 @@ async function resolvePending({ ledger, markets, now, dir, deps, log }) {
 
 let inFlight = null;
 
+/**
+ * Run a refresh cycle. Concurrent calls share the in-flight cycle by default
+ * (pages, scheduler); callers that must not miss their turn — such as the
+ * on-demand AI estimate — pass `queue: true` to run right after it.
+ */
 export function runRefresh(options = {}) {
-  if (inFlight) return inFlight;
+  if (inFlight) {
+    if (!options.queue) return inFlight;
+    return inFlight.catch(() => {}).then(() => runRefresh({ ...options, queue: false }));
+  }
   inFlight = runRefreshInner(options).finally(() => {
     inFlight = null;
   });
@@ -279,10 +217,10 @@ async function runRefreshInner({
 
   const errors = [...(fetched.errors || [])];
 
-  // Résolutions des marchés déjà prédits.
+  // Resolutions of already predicted markets.
   let ledger = readLedger(files.ledger);
   if (!ledger.integrity.valid) {
-    log(`⚠ registre altéré (${ledger.integrity.reason}) : les entrées non vérifiées sont ignorées.`);
+    log(`⚠ tampered ledger (${ledger.integrity.reason}): unverified entries are ignored.`);
   }
   const resolution = await resolvePending({
     ledger,
@@ -295,7 +233,7 @@ async function runRefreshInner({
   errors.push(...resolution.errors);
   if (resolution.done.length) ledger = readLedger(files.ledger);
 
-  // Cycle IA.
+  // AI cycle.
   const info = llmPublicInfo();
   const configured = isAiConfigured();
   const due = isAiDue({
@@ -324,7 +262,7 @@ async function runRefreshInner({
       ai = {
         ...ai,
         lastAttemptAt: atIso,
-        skipped: 'IA non configurée : renseignez LLM_API_KEY (ou un endpoint local) pour activer les estimations.',
+        skipped: 'AI not configured: set LLM_API_KEY (or a local endpoint) to enable estimates.',
       };
     } else {
       const candidates = selectAiCandidates({
@@ -386,12 +324,12 @@ async function runRefreshInner({
           );
           newPredictions.push(entry);
           estimated += 1;
-          log(`IA : ${market.slug} → ${Math.round(forecast.aiProbability * 100)} % (marché ${Math.round(market.price * 100)} %)`);
+          log(`AI: ${market.slug} → ${Math.round(forecast.aiProbability * 100)}% (market ${Math.round(market.price * 100)}%)`);
         } catch (err) {
           failed += 1;
-          lastError = err?.message || 'échec de l’estimation';
+          lastError = err?.message || 'forecast failed';
           errors.push({ scope: 'ai', marketId: market.id, message: lastError });
-          log(`IA : ${market.slug} en échec : ${lastError}`);
+          log(`AI: ${market.slug} failed: ${lastError}`);
           if (err?.code === 'LLM_NOT_CONFIGURED') break;
         }
       }
@@ -408,10 +346,10 @@ async function runRefreshInner({
       };
     }
   } else {
-    ai = { ...ai, skipped: mode === 'data' ? 'cycle données seulement' : 'cycle IA pas encore dû' };
+    ai = { ...ai, skipped: mode === 'data' ? 'data-only cycle' : 'AI cycle not due yet' };
   }
 
-  // Alertes.
+  // Alerts.
   ledger = readLedger(files.ledger);
   const existingAlerts = readAlerts(files.alerts);
   const { alerts, created: createdAlerts } = buildAlerts({
@@ -488,19 +426,19 @@ async function runRefreshInner({
 /* ------------------------------------------------------------------ */
 
 const USAGE = `
-Rafraîchit les marchés suivis, les résolutions, le cycle IA et les alertes.
+Refreshes tracked markets, resolutions, the AI cycle and alerts.
 
 USAGE
   npm run refresh [-- options]
   node src/refresh.js --once [--ai | --no-ai] [--only <slug>] [--json]
 
 OPTIONS
-  --once           Exécute un seul cycle puis quitte (défaut)
-  --ai             Force le cycle IA même si l'intervalle n'est pas écoulé
-  --no-ai          Données de marché seulement (aucun appel IA)
-  --only <slug>    Limite le cycle IA à un marché (slug ou id)
-  --json           Sortie JSON complète
-  -h, --help       Affiche cette aide
+  --once           Run a single cycle then exit (default)
+  --ai             Force the AI cycle even if the interval has not elapsed
+  --no-ai          Market data only (no AI calls)
+  --only <slug>    Limit the AI cycle to one market (slug or id)
+  --json           Full JSON output
+  -h, --help       Show this help
 `;
 
 async function main() {
@@ -541,12 +479,12 @@ async function main() {
       process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
     } else {
       const aiNote = summary.ai.configured
-        ? `IA : ${summary.predictions} nouvelle(s) estimation(s)` +
-          (summary.ai.lastError ? ` · dernière erreur : ${summary.ai.lastError}` : '')
-        : 'IA non configurée (aucune estimation produite)';
+        ? `AI: ${summary.predictions} new estimate(s)` +
+          (summary.ai.lastError ? ` · last error: ${summary.ai.lastError}` : '')
+        : 'AI not configured (no estimate produced)';
       process.stdout.write(
-        `✔ ${summary.markets} marché(s) suivi(s) · ${summary.resolutions} résolution(s) · ` +
-          `${summary.alerts} alerte(s) · ${aiNote} (${summary.durationMs} ms)\n`,
+        `✔ ${summary.markets} tracked market(s) · ${summary.resolutions} resolution(s) · ` +
+          `${summary.alerts} alert(s) · ${aiNote} (${summary.durationMs} ms)\n`,
       );
     }
   } catch (err) {

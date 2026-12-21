@@ -1,8 +1,8 @@
 /**
- * Planificateur en processus : rafraîchit le cache à intervalle régulier
- * (REFRESH_MINUTES, défaut 10 min) sans jamais bloquer les requêtes HTTP.
- * Pour un déploiement avec cron externe : `npm run refresh` produit le même
- * cycle, il suffit de désactiver le planificateur interne (SCHEDULER=off).
+ * In-process scheduler: refreshes the cache at a regular interval
+ * (REFRESH_MINUTES, default 10 min) without ever blocking HTTP requests.
+ * For deployments with an external cron: `npm run refresh` runs the same
+ * cycle; simply disable the internal scheduler (SCHEDULER=off).
  */
 import { dataDir, refreshMinutes } from './config.js';
 import { readMarketsCache, runRefresh } from './refresh.js';
@@ -17,7 +17,7 @@ export function startScheduler({
   let timer = null;
   let running = null;
 
-  async function tick(reason = 'planifié') {
+  async function tick(reason = 'scheduled') {
     if (stopped) return null;
     if (running) return running;
     running = (async () => {
@@ -28,12 +28,12 @@ export function startScheduler({
           log: (message) => log(`[refresh] ${message}`),
         });
         log(
-          `[refresh] ${reason} : ${summary.markets} marché(s), ${summary.predictions} prédiction(s), ` +
-            `${summary.resolutions} résolution(s), ${summary.alerts} alerte(s) (${summary.durationMs} ms)`,
+          `[refresh] ${reason}: ${summary.markets} market(s), ${summary.predictions} prediction(s), ` +
+            `${summary.resolutions} resolution(s), ${summary.alerts} alert(s) (${summary.durationMs} ms)`,
         );
         return summary;
       } catch (err) {
-        log(`[refresh] ${reason} en échec : ${err.message}`);
+        log(`[refresh] ${reason} failed: ${err.message}`);
         return null;
       } finally {
         running = null;
@@ -49,9 +49,9 @@ export function startScheduler({
     !Number.isFinite(Date.parse(cache.updatedAt)) ||
     Date.now() - Date.parse(cache.updatedAt) > intervalMs;
 
-  if (immediate && stale) tick('démarrage');
+  if (immediate && stale) tick('startup');
 
-  timer = setInterval(() => tick('planifié'), intervalMs);
+  timer = setInterval(() => tick('scheduled'), intervalMs);
   if (typeof timer.unref === 'function') timer.unref();
 
   return {

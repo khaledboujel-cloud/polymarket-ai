@@ -1,4 +1,4 @@
-/** Formatage partagé entre la réponse et l'affichage terminal. */
+/** Formatting shared between the answer and terminal output. */
 
 export function pct(value, { digits } = {}) {
   if (value === null || value === undefined || !Number.isFinite(value)) return 'n/a';
@@ -6,30 +6,31 @@ export function pct(value, { digits } = {}) {
   let d = digits;
   if (d === undefined) d = points >= 10 ? 0 : points >= 1 ? 1 : 2;
   const text = points.toFixed(d).replace(/\.0+$/, '');
-  return `${text.replace('.', ',')} %`;
+  return `${text}%`;
 }
 
 export function points(value) {
   if (value === null || value === undefined || !Number.isFinite(value)) return 'n/a';
   const pts = value * 100;
   const rounded = Math.abs(pts) >= 10 ? Math.round(pts) : Math.round(pts * 10) / 10;
-  return `${rounded > 0 ? '+' : ''}${String(rounded).replace('.', ',')} pts`;
+  const sign = rounded > 0 ? '+' : '';
+  return `${sign}${rounded} pts`;
 }
 
 export function money(value) {
   if (value === null || value === undefined || !Number.isFinite(value)) return 'n/a';
-  const fmt = (n, unit) => `${n.toFixed(n >= 10 ? 0 : 1).replace('.', ',')} ${unit}`;
-  if (value >= 1e9) return fmt(value / 1e9, 'Md$');
+  const fmt = (n, unit) => `${n.toFixed(n >= 10 ? 0 : 1)}${unit}`;
+  if (value >= 1e9) return fmt(value / 1e9, 'B$');
   if (value >= 1e6) return fmt(value / 1e6, 'M$');
   if (value >= 1e3) return fmt(value / 1e3, 'k$');
-  return `${Math.round(value)}$`;
+  return `$${Math.round(value)}`;
 }
 
 export function dateLabel(iso) {
-  if (!iso) return 'échéance inconnue';
+  if (!iso) return 'unknown end date';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return new Intl.DateTimeFormat('fr-FR', {
+  return new Intl.DateTimeFormat('en-US', {
     day: 'numeric',
     month: 'short',
     year: 'numeric',

@@ -1,7 +1,7 @@
 /**
- * Registre append-only : chaînage SHA-256, détection d'altération, ajouts
- * sérialisés (même processus et processus concurrents), écriture atomique et
- * réparation par quarantaine sans blanchir les données non vérifiées.
+ * Append-only ledger: SHA-256 chaining, tamper detection, serialized
+ * appends (same process and concurrent processes), atomic writes and
+ * quarantine repair without whitewashing unverified data.
  */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -46,14 +46,14 @@ function draft(overrides = {}) {
     outcomeLabel: 'Yes',
     otherOutcomeLabel: 'No',
     isYesNo: true,
-    category: { slug: 'politique', label: 'Politique' },
+    category: { slug: 'politics', label: 'Politics' },
     marketProbability: 0.4,
     aiProbability: 0.62,
     confidence: 0.7,
     confidenceReported: true,
-    rationale: 'Les sondages récents pointent vers une issue favorable.',
-    factors: ['Sondages', 'Historique'],
-    sources: [{ title: 'Article', url: 'https://example.com/a', source: 'Exemple', publishedAt: null }],
+    rationale: 'Recent polls point to a favorable outcome.',
+    factors: ['Polls', 'History'],
+    sources: [{ title: 'Article', url: 'https://example.com/a', source: 'Example', publishedAt: null }],
     model: 'stub @ local',
     research: { provider: 'google', query: 'x', count: 1 },
     marketEndDate: '2027-01-01T00:00:00Z',
@@ -88,7 +88,7 @@ function spawnNode(script, env = {}) {
 async function waitForFile(marker, timeoutMs = 15_000) {
   const started = Date.now();
   while (!existsSync(marker)) {
-    if (Date.now() - started > timeoutMs) throw new Error('fichier témoin non créé à temps');
+    if (Date.now() - started > timeoutMs) throw new Error('witness file not created in time');
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 }
@@ -97,7 +97,7 @@ function readLines(file) {
   return readFileSync(file, 'utf8').trim().split('\n');
 }
 
-test('un registre absent est valide et vide', () => {
+test('a missing ledger is valid and empty', () => {
   const { file, cleanup } = tempLedger();
   try {
     const ledger = readLedger(file);
@@ -109,7 +109,7 @@ test('un registre absent est valide et vide', () => {
   }
 });
 
-test('les prédictions et résolutions s’enchaînent par empreintes', () => {
+test('predictions and resolutions chain by hash', () => {
   const { file, cleanup } = tempLedger();
   try {
     const p = appendPrediction(draft(), { file });
@@ -144,13 +144,13 @@ test('les prédictions et résolutions s’enchaînent par empreintes', () => {
   }
 });
 
-test('l’empreinte ne dépend pas de l’ordre des clés', () => {
+test('the hash does not depend on key order', () => {
   assert.equal(stableStringify({ b: 1, a: { d: 2, c: 3 } }), stableStringify({ a: { c: 3, d: 2 }, b: 1 }));
   assert.equal(hashEntry('abc', { x: 1, y: 2 }), hashEntry('abc', { y: 2, x: 1 }));
   assert.notEqual(hashEntry('abc', { x: 1 }), hashEntry('abd', { x: 1 }));
 });
 
-test('modifier une prédiction passée est détecté puis récupéré sans réintégrer l’entrée altérée', () => {
+test('editing a past prediction is detected then recovered without reinstating the tampered entry', () => {
   const { dir, file, cleanup } = tempLedger();
   try {
     appendPrediction(draft({ marketId: 'm1' }), { file });
@@ -167,16 +167,16 @@ test('modifier une prédiction passée est détecté puis récupéré sans réin
     const before = readLedger(file);
     assert.equal(before.integrity.valid, false);
     assert.equal(before.integrity.brokenAt, 0);
-    assert.match(before.integrity.reason, /empreinte|chaînage/);
-    assert.equal(before.entries.length, 0, 'aucune entrée non vérifiée n’est retournée');
+    assert.match(before.integrity.reason, /hash|chain/);
+    assert.equal(before.entries.length, 0, 'no unverified entry is returned');
     assert.equal(before.integrity.totalLines, 2);
 
-    // L'ajout suivant n'est plus bloqué : il met l'original en quarantaine,
-    // scelle une entrée de réparation et repart du dernier maillon vérifié.
+    // The next append is no longer blocked: it quarantines the original,
+    // seals a repair entry and restarts from the last verified link.
     const appended = appendPrediction(draft({ marketId: 'm3' }), { file });
     const ledger = readLedger(file);
     assert.equal(ledger.integrity.valid, true);
-    assert.equal(ledger.entries.length, 2, 'entrée de réparation + nouvelle prédiction');
+    assert.equal(ledger.entries.length, 2, 'repair entry + new prediction');
     assert.equal(ledger.integrity.recoveries, 1);
     assert.equal(ledger.integrity.brokenAt, null);
 
@@ -195,12 +195,12 @@ test('modifier une prédiction passée est détecté puis récupéré sans réin
     assert.equal(scorePredictions(ledger.predictions, ledger.resolutions).summary.total, 1);
 
     const quarantinePath = path.join(dir, recovery.quarantineFile);
-    assert.ok(existsSync(quarantinePath), 'la copie fautive est conservée');
+    assert.ok(existsSync(quarantinePath), 'the faulty copy is kept');
     assert.equal(readFileSync(quarantinePath, 'utf8'), tamperedRaw);
     assert.match(recovery.quarantineFile, /^ledger\.jsonl\.corrupt-/);
 
-    // La preuve reste vérifiable après réparation : toute nouvelle altération
-    // de la chaîne réparée est encore détectée.
+    // Proof stays verifiable after repair: any new tampering
+    // of the repaired chain is still detected.
     const repairedLines = readLines(file);
     repairedLines[1] = repairedLines[1].replace('"aiProbability":0.62', '"aiProbability":0.95');
     writeFileSync(file, `${repairedLines.join('\n')}\n`);
@@ -212,7 +212,7 @@ test('modifier une prédiction passée est détecté puis récupéré sans réin
   }
 });
 
-test('seul le préfixe intègre avant l’altération est conservé', () => {
+test('only the intact prefix before tampering is kept', () => {
   const { dir, file, cleanup } = tempLedger();
   try {
     appendPrediction(draft({ marketId: 'm1' }), { file });
@@ -230,7 +230,7 @@ test('seul le préfixe intègre avant l’altération est conservé', () => {
     assert.equal(ledger.integrity.verifiedEntries, 1);
     assert.equal(ledger.integrity.predictions, 1);
 
-    // La réparation conserve m1 (vérifiée) et écarte m2/m3 (non vérifiées).
+    // Repair keeps m1 (verified) and drops m2/m3 (unverified).
     appendPrediction(draft({ marketId: 'm4' }), { file });
     const repaired = readLedger(file);
     assert.equal(repaired.integrity.valid, true);
@@ -247,7 +247,7 @@ test('seul le préfixe intègre avant l’altération est conservé', () => {
   }
 });
 
-test('une ligne finale tronquée est détectée puis écartée à la réparation', () => {
+test('a truncated final line is detected then dropped on repair', () => {
   const { dir, file, cleanup } = tempLedger();
   try {
     appendPrediction(draft({ marketId: 'm1' }), { file });
@@ -258,7 +258,7 @@ test('une ligne finale tronquée est détectée puis écartée à la réparation
     const broken = readLedger(file);
     assert.equal(broken.integrity.valid, false);
     assert.equal(broken.integrity.brokenAt, 2);
-    assert.match(broken.integrity.reason, /illisible/);
+    assert.match(broken.integrity.reason, /unreadable/);
     assert.equal(broken.integrity.verifiedEntries, 2);
     assert.equal(broken.integrity.totalLines, 3);
     assert.equal(broken.entries.length, 2);
@@ -281,22 +281,22 @@ test('une ligne finale tronquée est détectée puis écartée à la réparation
   }
 });
 
-test('les entrées invalides sont refusées avant écriture', () => {
+test('invalid entries are refused before writing', () => {
   const { file, cleanup } = tempLedger();
   try {
     assert.throws(() => appendPrediction(draft({ aiProbability: 1.4 }), { file }), /aiProbability/);
     assert.throws(() => appendPrediction(draft({ marketProbability: -0.1 }), { file }), /marketProbability/);
     assert.throws(() => appendPrediction(draft({ confidence: 2 }), { file }), /confidence/);
-    assert.throws(() => appendPrediction(draft({ marketEndDate: null }), { file }), /date de résolution/);
-    assert.throws(() => appendResolution({ marketId: 'm1', outcome: 2 }, { file }), /issue de résolution/i);
-    assert.throws(() => appendResolution({ outcome: 1 }, { file }), /sans marché/i);
-    assert.equal(existsSync(file), false, 'aucun fichier créé par des entrées refusées');
+    assert.throws(() => appendPrediction(draft({ marketEndDate: null }), { file }), /resolution date/);
+    assert.throws(() => appendResolution({ marketId: 'm1', outcome: 2 }, { file }), /resolution outcome/i);
+    assert.throws(() => appendResolution({ outcome: 1 }, { file }), /without market/i);
+    assert.equal(existsSync(file), false, 'no file created by refused entries');
   } finally {
     cleanup();
   }
 });
 
-test('des ajouts parallèles dans un même processus restent chaînés', async () => {
+test('parallel appends in the same process stay chained', async () => {
   const { dir, file, cleanup } = tempLedger();
   try {
     const count = 40;
@@ -315,14 +315,14 @@ test('des ajouts parallèles dans un même processus restent chaînés', async (
     assert.deepEqual(
       readdirSync(dir).sort(),
       ['ledger.jsonl'],
-      'aucun verrou ni fichier temporaire ne subsiste',
+      'no lock or temporary file remains',
     );
   } finally {
     cleanup();
   }
 });
 
-test('des processus concurrents sérialisent leurs ajouts sans casser la chaîne', async () => {
+test('concurrent processes serialize their appends without breaking the chain', async () => {
   const { dir, file, cleanup } = tempLedger();
   try {
     const script = `
@@ -339,7 +339,7 @@ test('des processus concurrents sérialisent leurs ajouts sans casser la chaîne
           aiProbability: 0.6,
           confidence: 0.7,
           marketEndDate: '2027-01-01T00:00:00Z',
-          rationale: 'test de concurrence',
+          rationale: 'concurrency test',
         }, { file });
       }
     `;
@@ -349,8 +349,8 @@ test('des processus concurrents sérialisent leurs ajouts sans casser la chaîne
       spawnNode(script, { PM_LEDGER_FILE: file, PM_LEDGER_PREFIX: prefix, PM_LEDGER_COUNT: String(count) }),
     );
 
-    // Des lecteurs simultanés ne doivent jamais voir de fichier partiel :
-    // chaque lecture voit l'ancien ou le nouveau registre, toujours complet.
+    // Simultaneous readers must never see a partial file:
+    // each read sees the old or new ledger, always complete.
     let reading = true;
     let lastSeen = 0;
     const readViolations = [];
@@ -358,7 +358,7 @@ test('des processus concurrents sérialisent leurs ajouts sans casser la chaîne
       while (reading) {
         const snapshot = readLedger(file);
         if (!snapshot.integrity.valid) readViolations.push(snapshot.integrity.reason);
-        if (snapshot.entries.length < lastSeen) readViolations.push('registre régressif');
+        if (snapshot.entries.length < lastSeen) readViolations.push('regressive ledger');
         lastSeen = snapshot.entries.length;
         await new Promise((resolve) => setTimeout(resolve, 2));
       }
@@ -367,27 +367,27 @@ test('des processus concurrents sérialisent leurs ajouts sans casser la chaîne
     const results = await Promise.all(runs.map((run) => run.closed));
     reading = false;
     await reader;
-    assert.deepEqual(readViolations, [], 'aucune lecture partielle pendant les écritures');
+    assert.deepEqual(readViolations, [], 'no partial reads during writes');
     for (const result of results) {
-      assert.equal(result.code, 0, `processus enfant en échec : ${result.stderr}`);
+      assert.equal(result.code, 0, `child process failed: ${result.stderr}`);
     }
 
     const ledger = readLedger(file);
     assert.equal(ledger.integrity.valid, true);
-    assert.equal(ledger.integrity.recoveries, 0, 'la sérialisation a évité toute rupture de chaîne');
+    assert.equal(ledger.integrity.recoveries, 0, 'serialization prevented any chain break');
     assert.equal(ledger.entries.length, prefixes.length * count);
     assert.equal(ledger.predictions.length, prefixes.length * count);
     assert.equal(new Set(ledger.predictions.map((p) => p.marketId)).size, prefixes.length * count);
     for (let i = 1; i < ledger.entries.length; i += 1) {
       assert.equal(ledger.entries[i].prevHash, ledger.entries[i - 1].hash);
     }
-    assert.deepEqual(readdirSync(dir).sort(), ['ledger.jsonl'], 'verrous et fichiers temporaires nettoyés');
+    assert.deepEqual(readdirSync(dir).sort(), ['ledger.jsonl'], 'locks and temporary files cleaned up');
   } finally {
     cleanup();
   }
 });
 
-test('un écrivain tué pendant qu’il tient le verrou ne bloque pas les ajouts suivants', async () => {
+test('a writer killed while holding the lock does not block following appends', async () => {
   const { dir, file, cleanup } = tempLedger();
   try {
     appendPrediction(draft({ marketId: 'm0' }), { file });
@@ -404,10 +404,10 @@ test('un écrivain tué pendant qu’il tient le verrou ne bloque pas les ajouts
     `;
     const { child, closed } = spawnNode(script, { PM_LEDGER_FILE: file, PM_READY_FILE: ready });
     await waitForFile(ready);
-    assert.ok(existsSync(lockPath), 'le verrou est bien détenu par le processus enfant');
+    assert.ok(existsSync(lockPath), 'the lock is indeed held by the child process');
     child.kill('SIGKILL');
     await closed;
-    assert.ok(existsSync(lockPath), 'le verrou du processus tué reste sur disque');
+    assert.ok(existsSync(lockPath), 'the killed process lock stays on disk');
 
     const p = appendPrediction(draft({ marketId: 'm1' }), { file });
     const ledger = readLedger(file);
@@ -415,13 +415,13 @@ test('un écrivain tué pendant qu’il tient le verrou ne bloque pas les ajouts
     assert.equal(ledger.integrity.recoveries, 0);
     assert.deepEqual(ledger.predictions.map((x) => x.marketId), ['m0', 'm1']);
     assert.equal(p.prevHash, ledger.entries[0].hash);
-    assert.equal(existsSync(lockPath), false, 'le verrou périmé (PID mort) a été repris');
+    assert.equal(existsSync(lockPath), false, 'the stale lock (dead PID) was reclaimed');
   } finally {
     cleanup();
   }
 });
 
-test('un écrivain tué en plein ajout laisse un registre intègre et repris', async () => {
+test('a writer killed mid-append leaves an intact ledger that is reclaimed', async () => {
   const { dir, file, cleanup } = tempLedger();
   try {
     appendPrediction(draft({ marketId: 'seed' }), { file });
@@ -450,14 +450,14 @@ test('un écrivain tué en plein ajout laisse un registre intègre et repris', a
     await closed;
 
     const afterKill = readLedger(file);
-    assert.equal(afterKill.integrity.valid, true, 'aucune ligne partielle n’a atteint le registre');
+    assert.equal(afterKill.integrity.valid, true, 'no partial line reached the ledger');
     assert.equal(afterKill.integrity.recoveries, 0);
     assert.ok(afterKill.predictions.length >= 2);
     const raw = readFileSync(file, 'utf8');
     assert.ok(raw.endsWith('\n'));
     for (const line of raw.trim().split('\n')) JSON.parse(line);
 
-    // Un fichier temporaire orphelin (écrivain tué avant renommage) ne gêne rien.
+    // An orphan temporary file (writer killed before rename) does not interfere.
     writeFileSync(`${file}.99999.orphan.tmp`, '{"type":"prediction","tronque');
     appendPrediction(draft({ marketId: 'final' }), { file });
     const ledger = readLedger(file);
@@ -470,13 +470,13 @@ test('un écrivain tué en plein ajout laisse un registre intègre et repris', a
   }
 });
 
-test('un verrou périmé sans métadonnées est repris, un verrou actif fait échouer proprement', () => {
+test('a stale lock without metadata is reclaimed, an active lock fails cleanly', () => {
   const { file, cleanup } = tempLedger();
   try {
     appendPrediction(draft({ marketId: 'm0' }), { file });
     const lockPath = `${file}.lock`;
 
-    // Verrou vide laissé par un processus tué entre création et écriture.
+    // Empty lock left by a process killed between creation and write.
     writeFileSync(lockPath, '');
     const old = new Date(Date.now() - 60_000);
     utimesSync(lockPath, old, old);
@@ -484,16 +484,16 @@ test('un verrou périmé sans métadonnées est repris, un verrou actif fait éc
     assert.equal(existsSync(lockPath), false);
     assert.equal(readLedger(file).predictions.length, 2);
 
-    // Verrou détenu par un processus vivant : attente bornée puis erreur claire.
+    // Lock held by a living process: bounded wait then clear error.
     writeFileSync(
       lockPath,
       JSON.stringify({ token: 'autre', pid: process.pid, host: hostname(), acquiredAt: new Date().toISOString() }),
     );
     assert.throws(
       () => appendPrediction(draft({ marketId: 'm2' }), { file, lockTimeoutMs: 80, staleLockMs: 60_000 }),
-      (err) => err.code === 'LEDGER_LOCK_TIMEOUT' && /verrouillé/.test(err.message),
+      (err) => err.code === 'LEDGER_LOCK_TIMEOUT' && /locked/.test(err.message),
     );
-    assert.equal(readLedger(file).predictions.length, 2, 'aucun ajout pendant le verrouillage');
+    assert.equal(readLedger(file).predictions.length, 2, 'no append while locked');
     rmSync(lockPath, { force: true });
     appendPrediction(draft({ marketId: 'm3' }), { file });
     assert.equal(readLedger(file).predictions.length, 3);
@@ -502,21 +502,21 @@ test('un verrou périmé sans métadonnées est repris, un verrou actif fait éc
   }
 });
 
-test('un ajout réentrant dans le même processus est refusé et le verrou est libéré', () => {
+test('a re-entrant append in the same process is refused and the lock is released', () => {
   const { file, cleanup } = tempLedger();
   try {
     withLedgerLock(file, () => {
-      assert.throws(() => appendPrediction(draft(), { file }), /déjà en cours dans ce processus/);
+      assert.throws(() => appendPrediction(draft(), { file }), /already in progress in this process/);
     });
     assert.equal(existsSync(`${file}.lock`), false);
     assert.throws(
       () =>
         withLedgerLock(file, () => {
-          throw new Error('échec simulé');
+          throw new Error('simulated failure');
         }),
-      /échec simulé/,
+      /simulated failure/,
     );
-    assert.equal(existsSync(`${file}.lock`), false, 'le verrou est libéré même si le callback échoue');
+    assert.equal(existsSync(`${file}.lock`), false, 'the lock is released even if the callback fails');
     appendPrediction(draft(), { file });
     assert.equal(readLedger(file).integrity.valid, true);
   } finally {
@@ -524,7 +524,7 @@ test('un ajout réentrant dans le même processus est refusé et le verrou est l
   }
 });
 
-test('appendEntry direct reste chaîné et horodaté', () => {
+test('direct appendEntry stays chained and timestamped', () => {
   const { file, cleanup } = tempLedger();
   try {
     const first = appendEntry({ type: 'note', text: 'a' }, { file, now: new Date('2026-12-20T12:00:00Z') });

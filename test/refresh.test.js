@@ -1,6 +1,6 @@
 /**
- * Pipeline de rafraîchissement : cache marché, cycle IA budgété, alertes,
- * résolutions et reprise après panne. Aucun accès réseau (deps stubées).
+ * Refresh pipeline: market cache, budgeted AI cycle, alerts, resolutions
+ * and recovery after failure. No network access (stubbed deps).
  */
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -72,7 +72,7 @@ function makeDeps({ mid = 0.4, chat = null, research = null, resolution = null, 
     calls,
     markets: {
       fetchCategoryEvents: async (tag) => {
-        if (failCategories) throw new Error('Gamma en panne');
+        if (failCategories) throw new Error('Gamma down');
         return tag === 'politics' ? [event] : [];
       },
       fetchBook: async () => ({
@@ -100,8 +100,8 @@ function makeDeps({ mid = 0.4, chat = null, research = null, resolution = null, 
       return JSON.stringify({
         probability: 62,
         confidence: 70,
-        summary: 'Les actualités récentes soutiennent cette issue.',
-        factors: ['Facteur A', 'Facteur B'],
+        summary: 'Recent news supports this outcome.',
+        factors: ['Factor A', 'Factor B'],
         sources: [1],
       });
     },
@@ -111,11 +111,11 @@ function makeDeps({ mid = 0.4, chat = null, research = null, resolution = null, 
       return {
         ok: true,
         provider: 'google',
-        providerLabel: 'Google Actualités',
+        providerLabel: 'Google News',
         query: 'X happen',
         sources: [
-          { title: 'Article un', url: 'https://example.com/1', source: 'Fil', publishedAt: null },
-          { title: 'Article deux', url: 'https://example.com/2', source: 'Fil', publishedAt: null },
+          { title: 'Article one', url: 'https://example.com/1', source: 'Wire', publishedAt: null },
+          { title: 'Article two', url: 'https://example.com/2', source: 'Wire', publishedAt: null },
         ],
         fetchedAt: new Date(NOW).toISOString(),
       };
@@ -152,7 +152,7 @@ function withLlmEnv(configured, fn) {
   };
 }
 
-test('cycle données seulement : cache, alertes de mouvement, aucun appel IA', withLlmEnv(true, async () => {
+test('data-only cycle: cache, move alerts, no AI call', withLlmEnv(true, async () => {
   const { dir, cleanup } = tempDir();
   try {
     const deps = makeDeps();
@@ -161,7 +161,7 @@ test('cycle données seulement : cache, alertes de mouvement, aucun appel IA', w
     assert.equal(summary.ok, true);
     assert.equal(summary.markets, 1);
     assert.equal(summary.predictions, 0);
-    assert.equal(summary.alerts, 1, 'variation 24 h de +15 pts → alerte');
+    assert.equal(summary.alerts, 1, '24h change of +15 pts → alert');
     assert.equal(deps.calls.chat, 0);
     assert.equal(deps.calls.research, 0);
 
@@ -175,17 +175,17 @@ test('cycle données seulement : cache, alertes de mouvement, aucun appel IA', w
     const alerts = readAlerts(alertsFile(dir));
     assert.equal(alerts.length, 1);
     assert.equal(alerts[0].type, 'move');
-    assert.match(alerts[0].text, /en 24 h/);
+    assert.match(alerts[0].text, /in 24h/);
 
-    assert.equal(existsSync(ledgerFile(dir)), false, 'aucune prédiction sans cycle IA');
+    assert.equal(existsSync(ledgerFile(dir)), false, 'no prediction without an AI cycle');
     const status = readStatus(dir);
     assert.equal(status.ok, true);
-    assert.equal(status.ai.skipped, 'cycle données seulement');
+    assert.equal(status.ai.skipped, 'data-only cycle');
     assert.equal(status.llm.configured, true);
     assert.equal(existsSync(marketsFile(dir)), true);
     assert.equal(existsSync(statusFile(dir)), true);
 
-    // Deuxième passage : l'historique récent est réutilisé (pas de nouvel appel).
+    // Second pass: recent history is reused (no new call).
     const again = await runRefresh({ dir, mode: 'data', now: NOW + 2 * 60_000, deps });
     assert.equal(again.ok, true);
     assert.equal(deps.calls.history, 1);
@@ -194,7 +194,40 @@ test('cycle données seulement : cache, alertes de mouvement, aucun appel IA', w
   }
 }));
 
-test('cycle IA : prédiction chaînée, sourcée, alertes, puis budget respecté', withLlmEnv(true, async () => {
+test('queued refresh waits for the in-flight cycle instead of sharing it', withLlmEnv(true, async () => {
+  const { dir, cleanup } = tempDir();
+  try {
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const deps = makeDeps();
+    const original = deps.markets.fetchCategoryEvents;
+    let first = true;
+    deps.markets.fetchCategoryEvents = async (tag) => {
+      if (first) {
+        first = false;
+        await gate;
+      }
+      return original(tag);
+    };
+
+    const dataCycle = runRefresh({ dir, mode: 'data', now: NOW, deps });
+    const aiCycle = runRefresh({ dir, mode: 'ai', now: NOW, deps, queue: true });
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    assert.equal(deps.calls.chat, 0, 'the queued cycle has not started yet');
+
+    release();
+    const [dataSummary, aiSummary] = await Promise.all([dataCycle, aiCycle]);
+    assert.equal(dataSummary.predictions, 0);
+    assert.equal(aiSummary.predictions, 1);
+    assert.equal(deps.calls.chat, 1);
+  } finally {
+    cleanup();
+  }
+}));
+
+test('AI cycle: chained, sourced prediction, alerts, then budget respected', withLlmEnv(true, async () => {
   const { dir, cleanup } = tempDir();
   try {
     const deps = makeDeps();
@@ -229,14 +262,14 @@ test('cycle IA : prédiction chaînée, sourcée, alertes, puis budget respecté
     assert.equal(alerts.filter((a) => a.type === 'edge').length, 1);
     assert.equal(alerts.filter((a) => a.type === 'move').length, 1);
 
-    // Relance immédiate : prédiction fraîche et prix inchangé → aucun nouvel appel IA.
+    // Immediate rerun: fresh prediction and unchanged price → no new AI call.
     const second = await runRefresh({ dir, mode: 'ai', now: NOW + 5 * 60_000, deps });
     assert.equal(second.predictions, 0);
     assert.equal(second.ai.candidatesThisRun, 0);
     assert.equal(deps.calls.chat, 1);
     assert.equal(readLedger(ledgerFile(dir)).predictions.length, 1);
 
-    // Le prix bouge de 15 pts : le marché redevient éligible malgré l'intervalle.
+    // The price moves by 15 pts: the market becomes eligible again despite the interval.
     const movedDeps = makeDeps({ mid: 0.55 });
     const third = await runRefresh({ dir, mode: 'ai', now: NOW + 10 * 60_000, deps: movedDeps });
     assert.equal(third.predictions, 1);
@@ -251,7 +284,7 @@ test('cycle IA : prédiction chaînée, sourcée, alertes, puis budget respecté
   }
 }));
 
-test('un registre altéré est réparé au cycle suivant sans bloquer les ajouts', withLlmEnv(true, async () => {
+test('a tampered ledger is repaired on the next cycle without blocking appends', withLlmEnv(true, async () => {
   const { dir, cleanup } = tempDir();
   try {
     await runRefresh({ dir, mode: 'ai', now: NOW, deps: makeDeps() });
@@ -272,7 +305,7 @@ test('un registre altéré est réparé au cycle suivant sans bloquer les ajouts
     const ledger = readLedger(ledgerFile(dir));
     assert.equal(ledger.integrity.valid, true);
     assert.equal(ledger.integrity.recoveries, 1);
-    assert.equal(ledger.predictions.length, 1, 'la prédiction altérée reste exclue');
+    assert.equal(ledger.predictions.length, 1, 'the tampered prediction stays excluded');
     assert.equal(ledger.predictions[0].marketProbability, 0.55);
     assert.equal(ledger.recoveries[0].kind, 'broken-chain');
     assert.equal(ledger.recoveries[0].brokenAt, 0);
@@ -282,14 +315,14 @@ test('un registre altéré est réparé au cycle suivant sans bloquer les ajouts
   }
 }));
 
-test('cycle IA non configuré : rien n’est inventé, le statut le dit', withLlmEnv(false, async () => {
+test('AI not configured: nothing is invented, status says so', withLlmEnv(false, async () => {
   const { dir, cleanup } = tempDir();
   try {
     const deps = makeDeps();
     const summary = await runRefresh({ dir, mode: 'ai', now: NOW, deps });
     assert.equal(summary.predictions, 0);
     assert.equal(summary.ai.configured, false);
-    assert.match(summary.ai.skipped, /non configurée/);
+    assert.match(summary.ai.skipped, /not configured/i);
     assert.equal(deps.calls.chat, 0);
     assert.equal(deps.calls.research, 0);
     assert.equal(existsSync(ledgerFile(dir)), false);
@@ -302,7 +335,7 @@ test('cycle IA non configuré : rien n’est inventé, le statut le dit', withLl
   }
 }));
 
-test('les résolutions Gamma sont consignées dans le registre et scorées', withLlmEnv(false, async () => {
+test('Gamma resolutions are recorded in the ledger and scored', withLlmEnv(false, async () => {
   const { dir, cleanup } = tempDir();
   try {
     appendPrediction(
@@ -313,7 +346,7 @@ test('les résolutions Gamma sont consignées dans le registre et scorées', wit
         marketProbability: 0.5,
         aiProbability: 0.8,
         confidence: 0.6,
-        rationale: 'Prédiction antérieure à l’échéance.',
+        rationale: 'Prediction before the deadline.',
         marketEndDate: new Date(NOW - 3_600_000).toISOString(),
         createdAt: new Date(NOW - 2 * 86_400_000).toISOString(),
         snapshot: { outcomeIndex: 0 },
@@ -350,7 +383,7 @@ test('les résolutions Gamma sont consignées dans le registre et scorées', wit
     assert.ok(Math.abs(scores.aiBrier - 0.04) < 1e-9);
     assert.ok(Math.abs(scores.marketBrier - 0.25) < 1e-9);
 
-    // Relance : la résolution déjà consignée n'est pas dupliquée.
+    // Rerun: the already recorded resolution is not duplicated.
     await runRefresh({ dir, mode: 'data', now: NOW + 60_000, deps });
     assert.equal(readLedger(ledgerFile(dir)).resolutions.length, 1);
   } finally {
@@ -358,7 +391,7 @@ test('les résolutions Gamma sont consignées dans le registre et scorées', wit
   }
 }));
 
-test('panne totale de Gamma : le cache précédent survit et le statut est en erreur', withLlmEnv(false, async () => {
+test('total Gamma outage: the previous cache survives and status is in error', withLlmEnv(false, async () => {
   const { dir, cleanup } = tempDir();
   try {
     await runRefresh({ dir, mode: 'data', now: NOW, deps: makeDeps() });
@@ -366,19 +399,19 @@ test('panne totale de Gamma : le cache précédent survit et le statut est en er
 
     await assert.rejects(
       () => runRefresh({ dir, mode: 'data', now: NOW + 60_000, deps: makeDeps({ failCategories: true }) }),
-      /Gamma en panne/,
+      /Gamma down/,
     );
-    assert.equal(readFileSync(marketsFile(dir), 'utf8'), before, 'le cache reste intact');
+    assert.equal(readFileSync(marketsFile(dir), 'utf8'), before, 'the cache stays intact');
     const status = readStatus(dir);
     assert.equal(status.ok, false);
     assert.equal(status.lastError.scope, 'markets');
-    assert.match(status.lastError.message, /Gamma en panne/);
+    assert.match(status.lastError.message, /Gamma down/);
   } finally {
     cleanup();
   }
 }));
 
-test('isAiDue : cadence respectée sauf mode forcé', () => {
+test('isAiDue: cadence respected unless forced', () => {
   const last = new Date(NOW).toISOString();
   assert.equal(isAiDue({ lastAiRunAt: null, now: NOW, intervalMinutes: 120 }), true);
   assert.equal(isAiDue({ lastAiRunAt: last, now: NOW + 30 * 60_000, intervalMinutes: 120 }), false);
@@ -388,12 +421,12 @@ test('isAiDue : cadence respectée sauf mode forcé', () => {
   assert.equal(isAiDue({ lastAiRunAt: null, now: NOW, mode: 'data', intervalMinutes: 120 }), false);
 });
 
-test('selectAiCandidates : couverture d’abord, fraîcheur ensuite, option only', () => {
+test('selectAiCandidates: coverage first, freshness next, only option', () => {
   const markets = [
     { id: 'a', slug: 'a', price: 0.5, volume24h: 100, endDate: '2027-01-01T00:00:00Z' },
     { id: 'b', slug: 'b', price: 0.5, volume24h: 900, endDate: '2027-01-01T00:00:00Z' },
     { id: 'c', slug: 'c', price: 0.7, volume24h: 500, endDate: '2027-01-01T00:00:00Z' },
-    { id: 'd', slug: 'd', price: 0.5, volume24h: 50, endDate: '2026-12-19T00:00:00Z' }, // échu
+    { id: 'd', slug: 'd', price: 0.5, volume24h: 50, endDate: '2026-12-19T00:00:00Z' }, // expired
   ];
   const predictions = [
     { marketId: 'c', createdAt: new Date(NOW - 10 * 60_000).toISOString(), marketProbability: 0.7 },
@@ -406,7 +439,7 @@ test('selectAiCandidates : couverture d’abord, fraîcheur ensuite, option only
     minIntervalMinutes: 90,
     moveThreshold: 0.07,
   });
-  assert.deepEqual(picked.map((m) => m.id), ['b', 'a'], 'jamais estimés d’abord, triés par volume ; c est frais et immobile');
+  assert.deepEqual(picked.map((m) => m.id), ['b', 'a'], 'never estimated first, sorted by volume; c is fresh and still');
 
   const only = selectAiCandidates({
     markets,
@@ -417,5 +450,5 @@ test('selectAiCandidates : couverture d’abord, fraîcheur ensuite, option only
     moveThreshold: 0.07,
     only: ['c'],
   });
-  assert.deepEqual(only.map((m) => m.id), ['c'], 'only ignore la fraîcheur');
+  assert.deepEqual(only.map((m) => m.id), ['c'], 'only ignores freshness');
 });

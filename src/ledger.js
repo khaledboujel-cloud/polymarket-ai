@@ -1,28 +1,27 @@
 /**
- * Registre public des prédictions — append-only et chaîné par empreintes.
+ * Public prediction ledger — append-only and hash-chained.
  *
- * Chaque ligne de data/ledger.jsonl contient une entrée (prédiction, résolution
- * observée ou réparation) plus `prevHash` et `hash` (SHA-256 de l'entrée
- * précédente + entrée courante). Toute modification passée brise la chaîne :
- * la page Historique le signale et les entrées non vérifiées sont exclues
- * des scores. Aucune route HTTP ne modifie ni ne supprime le registre.
+ * Each line of data/ledger.jsonl contains an entry (prediction, observed
+ * resolution or recovery) plus `prevHash` and `hash` (SHA-256 of the previous
+ * entry + current entry). Any past modification breaks the chain: the History
+ * page reports it and unverified entries are excluded from scores. No HTTP
+ * route modifies or deletes the ledger.
  *
- * Un seul chemin d'écriture, `appendEntry` :
- *   - sérialisation entre processus par un fichier de verrou (`<registre>.lock`),
- *     les verrous d'un processus tué étant repris (PID mort ou âge dépassé) ;
- *   - sérialisation dans le processus (un ajout réentrant est refusé) ;
- *   - écriture atomique : contenu complet dans un fichier temporaire, fsync,
- *     puis renommage sur le registre — une ligne partielle ne peut jamais
- *     atteindre le fichier.
+ * A single write path, `appendEntry`:
+ *   - cross-process serialization via a lock file (`<ledger>.lock`), locks
+ *     from a killed process being reclaimed (dead PID or exceeded age);
+ *   - in-process serialization (a re-entrant append is refused);
+ *   - atomic write: full content into a temporary file, fsync, then rename
+ *     onto the ledger — a partial line can never reach the file.
  *
- * Un registre altéré ou tronqué n'est jamais réparé en silence : le fichier
- * fautif est mis en quarantaine (`<registre>.corrupt-<horodatage>`) et une
- * entrée `recovery`, scellée dans la chaîne, consigne l'incident. Seul le
- * préfixe vérifié avant la rupture est conservé (ou les lignes complètes avant
- * une ligne finale tronquée) ; les données non vérifiées restent exclues.
+ * A tampered or truncated ledger is never silently repaired: the faulty file
+ * is quarantined (`<ledger>.corrupt-<timestamp>`) and a `recovery` entry,
+ * sealed into the chain, records the incident. Only the verified prefix before
+ * the break is kept (or complete lines before a truncated final line);
+ * unverified data remains excluded.
  *
- * Une prédiction est datée AVANT la résolution du marché ; une résolution
- * est un événement distinct, ajouté plus tard, qui référence le même marché.
+ * A prediction is dated BEFORE the market's resolution; a resolution is a
+ * distinct event, added later, referencing the same market.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import {
@@ -52,14 +51,14 @@ const DEFAULT_LOCK_TIMEOUT_MS = 20_000;
 const DEFAULT_STALE_LOCK_MS = 60_000;
 const READ_LOCK_TIMEOUT_MS = 2_000;
 const READ_TRANSIENT_OPEN_LIMIT = 3;
-const TORN_LINE_REASON = 'ligne illisible (JSON invalide)';
+const TORN_LINE_REASON = 'unreadable line (invalid JSON)';
 const TRANSIENT_FS_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
 
 export function ledgerFile(dir = dataDir()) {
   return path.join(dir, 'ledger.jsonl');
 }
 
-/** Attente synchrone courte (verrou, renommage Windows). */
+/** Short synchronous wait (lock, Windows rename). */
 function sleepSync(ms) {
   const wait = Math.max(0, Math.trunc(ms));
   if (wait <= 0) return;
@@ -67,9 +66,9 @@ function sleepSync(ms) {
 }
 
 /**
- * Renommage avec reprises : sous Windows, un fichier en cours de suppression
- * ou ouvert par un lecteur peut renvoyer EPERM/EACCES/EBUSY quelques ms.
- * Retourne false après épuisement des reprises sans lever l'erreur.
+ * Rename with retries: on Windows, a file being deleted or opened by a reader
+ * can return EPERM/EACCES/EBUSY for a few ms. Returns false after retries are
+ * exhausted without throwing the error.
  */
 function renameWithRetry(from, to) {
   for (let attempt = 0; attempt < 25; attempt += 1) {
@@ -84,7 +83,7 @@ function renameWithRetry(from, to) {
   return false;
 }
 
-/** Suppression avec reprises ; retourne false si le fichier résiste encore. */
+/** Remove with retries; returns false if the file still resists. */
 function removeWithRetry(file) {
   for (let attempt = 0; attempt < 25; attempt += 1) {
     try {
@@ -98,7 +97,7 @@ function removeWithRetry(file) {
   return false;
 }
 
-/** JSON stable (clés triées) : l'empreinte ne dépend pas de l'ordre des clés. */
+/** Stable JSON (sorted keys): the hash does not depend on key order. */
 export function stableStringify(value) {
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
   if (Array.isArray(value)) {
@@ -115,11 +114,11 @@ export function hashEntry(prevHash, entryWithoutHash) {
 }
 
 /**
- * Vérifie un contenu brut de registre et retourne le préfixe valide.
- * `lines` conserve le texte exact des lignes non vides pour pouvoir réécrire
- * le préfixe à l'identique lors d'une réparation.
+ * Verify raw ledger content and return the valid prefix.
+ * `lines` keeps the exact text of non-empty lines so the prefix can be
+ * rewritten identically during a repair.
  */
-function inspectLedger(raw) {
+export function inspectLedger(raw) {
   const lines = String(raw || '')
     .split(/\r?\n/)
     .filter((line) => line.trim() !== '');
@@ -150,20 +149,20 @@ function inspectLedger(raw) {
     if (!entry || typeof entry !== 'object' || typeof entry.hash !== 'string') {
       integrity.valid = false;
       integrity.brokenAt = i;
-      integrity.reason = 'entrée sans empreinte';
+      integrity.reason = 'entry without hash';
       break;
     }
     const { hash, ...unsigned } = entry;
     if (entry.prevHash !== prev) {
       integrity.valid = false;
       integrity.brokenAt = i;
-      integrity.reason = 'chaînage rompu (prevHash inattendu)';
+      integrity.reason = 'broken chain (unexpected prevHash)';
       break;
     }
     if (hashEntry(prev, unsigned) !== hash) {
       integrity.valid = false;
       integrity.brokenAt = i;
-      integrity.reason = 'empreinte non conforme (entrée modifiée)';
+      integrity.reason = 'hash mismatch (modified entry)';
       break;
     }
     entries.push(entry);
@@ -181,11 +180,10 @@ function inspectLedger(raw) {
 }
 
 /**
- * Lecture coordonnée avec les écrivains : sous Windows, un renommage atomique
- * échoue si un lecteur tient le fichier ouvert. Le verrou partagé garantit
- * qu'aucune lecture n'a lieu pendant le remplacement ; si le verrou ne peut
- * pas être pris (répertoire en lecture seule), on lit directement — le
- * renommage laisse toujours l'ancien ou le nouveau fichier complet.
+ * Coordinated read with writers: on Windows, an atomic rename fails if a
+ * reader holds the file open. The shared lock guarantees no read happens
+ * during replacement; if the lock cannot be acquired (read-only directory),
+ * we read directly — rename always leaves either the complete old or new file.
  */
 function readLedgerRaw(target) {
   if (inProcessLocks.has(target)) {
@@ -208,8 +206,8 @@ function readLedgerRaw(target) {
 }
 
 /**
- * Lit et vérifie le registre. Seul le préfixe valide de la chaîne est
- * retourné dans `entries` ; `integrity` décrit l'état complet du fichier.
+ * Read and verify the ledger. Only the valid prefix of the chain is returned
+ * in `entries`; `integrity` describes the full state of the file.
  */
 export function readLedger(file = ledgerFile()) {
   const target = path.resolve(file);
@@ -233,7 +231,7 @@ export function readLedger(file = ledgerFile()) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Verrou inter-processus                                              */
+/* Inter-process lock                                                  */
 /* ------------------------------------------------------------------ */
 
 function lockPathFor(file) {
@@ -251,7 +249,7 @@ function readLockSnapshot(lockPath) {
     }
     return { raw, meta };
   } catch {
-    // Verrou disparu (libéré) ou illisible : l'appelant retente.
+    // Lock disappeared (released) or unreadable: caller retries.
     return null;
   }
 }
@@ -267,9 +265,9 @@ function pidIsAlive(pid) {
 }
 
 /**
- * Un verrou est périmé si son propriétaire est mort (même hôte) ou si son
- * âge dépasse le seuil. Un verrou sans métadonnées (écrivain tué entre la
- * création et l'écriture du propriétaire) est repris après un délai court.
+ * A lock is stale if its owner is dead (same host) or if its age exceeds the
+ * threshold. A lock without metadata (writer killed between creation and
+ * writing owner info) is reclaimed after a short delay.
  */
 function lockIsStale(lockPath, snapshot, { staleLockMs, nowMs }) {
   let ageMs;
@@ -292,14 +290,14 @@ function lockIsStale(lockPath, snapshot, { staleLockMs, nowMs }) {
   if (!meta || typeof meta !== 'object' || !Number.isInteger(meta.pid)) {
     return ageMs > EMPTY_LOCK_STALE_MS;
   }
-  // Propriétaire d'un autre hôte : seul l'âge tranche.
+  // Owner from another host: only age decides.
   return ageMs > staleLockMs;
 }
 
 /**
- * Retire un verrou périmé sans jamais supprimer un verrou frais apparu
- * entre-temps : le fichier est déplacé atomiquement après vérification de son
- * contenu, puis effacé.
+ * Remove a stale lock without ever deleting a fresh lock that appeared in the
+ * meantime: the file is atomically moved after checking its content, then
+ * deleted.
  */
 function breakStaleLock(lockPath, observed) {
   const trash = `${lockPath}.stale-${process.pid}-${randomUUID().slice(0, 8)}`;
@@ -312,15 +310,15 @@ function breakStaleLock(lockPath, observed) {
     if (err.code === 'ENOENT') return false;
     throw err;
   }
-  // Le fichier déplacé doit être exactement celui observé : si un verrou frais
-  // a été créé entre-temps, on le remet en place au lieu de le casser.
+  // The moved file must be exactly the observed one: if a fresh lock was
+  // created in the meantime, put it back instead of breaking it.
   const moved = readLockSnapshot(trash);
   if (observed && moved && moved.raw !== observed.raw) {
     if (!existsSync(lockPath)) {
       try {
         if (renameWithRetry(trash, lockPath)) return false;
       } catch {
-        /* on retombe sur le nettoyage ci-dessous */
+        /* fall through to cleanup below */
       }
     }
     removeWithRetry(trash);
@@ -331,8 +329,8 @@ function breakStaleLock(lockPath, observed) {
 }
 
 /**
- * Acquiert le verrou du registre. Retourne une fonction de libération
- * idempotente qui ne supprime que le verrou qu'elle a elle-même posé.
+ * Acquire the ledger lock. Returns an idempotent release function that only
+ * removes the lock it itself placed.
  */
 export function acquireLedgerLock(
   file,
@@ -353,7 +351,7 @@ export function acquireLedgerLock(
   const timeoutError = (snapshot) => {
     const holder = Number.isInteger(snapshot?.meta?.pid) ? ` (PID ${snapshot.meta.pid})` : '';
     const error = new Error(
-      `Registre verrouillé par un autre écrivain${holder} : ajout abandonné après ${lockTimeoutMs} ms.`,
+      `Ledger locked by another writer${holder}: append aborted after ${lockTimeoutMs} ms.`,
     );
     error.code = 'LEDGER_LOCK_TIMEOUT';
     return error;
@@ -372,8 +370,8 @@ export function acquireLedgerLock(
     try {
       fd = openSync(lockPath, 'wx');
     } catch (err) {
-      // EEXIST = verrou détenu ; EPERM/EACCES/EBUSY peuvent survenir sous
-      // Windows juste après la suppression du verrou par son propriétaire.
+      // EEXIST = lock held; EPERM/EACCES/EBUSY can occur on Windows right
+      // after the owner deletes the lock.
       if (err.code !== 'EEXIST' && !TRANSIENT_FS_CODES.has(err.code)) throw err;
       openError = err;
       fd = null;
@@ -391,7 +389,7 @@ export function acquireLedgerLock(
         try {
           closeSync(fd);
         } catch {
-          /* descripteur déjà fermé */
+          /* descriptor already closed */
         }
         removeWithRetry(lockPath);
         throw err;
@@ -404,8 +402,8 @@ export function acquireLedgerLock(
           const snapshot = readLockSnapshot(lockPath);
           if (snapshot?.meta?.token !== token) return;
           if (removeWithRetry(lockPath)) return;
-          // Dernier recours si la suppression reste impossible : marquer le
-          // verrou comme libéré pour que le prochain écrivain puisse le reprendre.
+          // Last resort if deletion remains impossible: mark the lock as
+          // released so the next writer can reclaim it.
           try {
             writeFileSync(
               lockPath,
@@ -413,17 +411,17 @@ export function acquireLedgerLock(
               'utf8',
             );
           } catch {
-            /* le verrou sera repris par âge ou PID mort */
+            /* lock will be reclaimed by age or dead PID */
           }
         } catch {
-          /* verrou déjà libéré ou remplacé */
+          /* lock already released or replaced */
         }
       };
     }
 
     const snapshot = readLockSnapshot(lockPath);
     if (!snapshot) {
-      // Verrou libéré entre-temps, ou en cours de suppression (Windows).
+      // Lock released in the meantime, or being deleted (Windows).
       if (openError && openError.code !== 'EEXIST') {
         transientOpenFailures += 1;
         if (transientOpenFailures >= transientOpenFailureLimit) throw openError;
@@ -443,17 +441,17 @@ export function acquireLedgerLock(
   }
 }
 
-/** Verrous détenus par ce processus (une seule opération à la fois par registre). */
+/** Locks held by this process (one operation at a time per ledger). */
 const inProcessLocks = new Set();
 
 /**
- * Exécute `fn` en détenant le verrou du registre. Refuse un appel réentrant
- * dans le même processus. Point de sérialisation unique de toute écriture.
+ * Run `fn` while holding the ledger lock. Refuses a re-entrant call in the
+ * same process. Single serialization point for every write.
  */
 export function withLedgerLock(file, fn, options = {}) {
   const target = path.resolve(file);
   if (inProcessLocks.has(target)) {
-    throw new Error('Ajout au registre déjà en cours dans ce processus : opérations concurrentes refusées.');
+    throw new Error('Ledger append already in progress in this process: concurrent operations refused.');
   }
   inProcessLocks.add(target);
   let release = null;
@@ -470,7 +468,7 @@ export function withLedgerLock(file, fn, options = {}) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Écriture atomique et quarantaine                                    */
+/* Atomic write and quarantine                                         */
 /* ------------------------------------------------------------------ */
 
 function fsyncQuiet(fd) {
@@ -481,7 +479,7 @@ function fsyncQuiet(fd) {
   }
 }
 
-/** Remplace `file` par `content` sans jamais exposer un fichier partiel. */
+/** Replace `file` with `content` without ever exposing a partial file. */
 function writeFileAtomicSync(file, content) {
   const tmp = `${file}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
   let fd = null;
@@ -492,14 +490,14 @@ function writeFileAtomicSync(file, content) {
     closeSync(fd);
     fd = null;
     if (!renameWithRetry(tmp, file)) {
-      throw new Error('Remplacement atomique du registre impossible (fichier verrouillé).');
+      throw new Error('Atomic replacement of ledger failed (file locked).');
     }
   } catch (err) {
     if (fd !== null) {
       try {
         closeSync(fd);
       } catch {
-        /* descripteur déjà fermé */
+        /* descriptor already closed */
       }
     }
     removeWithRetry(tmp);
@@ -508,8 +506,8 @@ function writeFileAtomicSync(file, content) {
 }
 
 /**
- * Copie le registre fautif dans `<registre>.corrupt-<horodatage>` avant toute
- * réparation : la preuve de l'altération est conservée intacte.
+ * Copy the faulty ledger to `<ledger>.corrupt-<timestamp>` before any repair:
+ * evidence of tampering is kept intact.
  */
 function quarantineLedger(file, raw, now) {
   const bytes = Buffer.from(raw, 'utf8');
@@ -537,21 +535,21 @@ function quarantineLedger(file, raw, now) {
       try {
         closeSync(fd);
       } catch {
-        /* descripteur déjà fermé */
+        /* descriptor already closed */
       }
       try {
         rmSync(target, { force: true });
       } catch {
-        /* copie partielle déjà retirée */
+        /* partial copy already removed */
       }
       throw err;
     }
   }
-  throw new Error('Quarantaine impossible : trop de copies pour cet horodatage.');
+  throw new Error('Quarantine failed: too many copies for this timestamp.');
 }
 
 /* ------------------------------------------------------------------ */
-/* Ajout                                                               */
+/* Append                                                              */
 /* ------------------------------------------------------------------ */
 
 function buildRecoveryEntry({ integrity, entries, lines, quarantine, nowDate }) {
@@ -567,8 +565,8 @@ function buildRecoveryEntry({ integrity, entries, lines, quarantine, nowDate }) 
     prevHash: integrity.lastHash,
     kind: isTornTail ? 'torn-tail' : 'broken-chain',
     reason:
-      `Registre réparé automatiquement : ${integrity.reason} à la ligne ${integrity.brokenAt + 1}. ` +
-      `${droppedLines} ligne(s) non vérifiée(s) exclue(s), original conservé dans ${quarantine.name}.`,
+      `Ledger automatically repaired: ${integrity.reason} at line ${integrity.brokenAt + 1}. ` +
+      `${droppedLines} unverified line(s) excluded, original kept in ${quarantine.name}.`,
     brokenAt: integrity.brokenAt,
     brokenReason: integrity.reason,
     verifiedEntriesKept: entries.length,
@@ -580,14 +578,13 @@ function buildRecoveryEntry({ integrity, entries, lines, quarantine, nowDate }) 
 }
 
 /**
- * Ajoute une entrée à la fin du registre, chaînée à la précédente.
+ * Append an entry to the end of the ledger, chained to the previous one.
  *
- * Toute l'opération (lecture, vérification, réparation éventuelle, écriture)
- * se déroule sous verrou. Si le registre est altéré ou tronqué, le fichier
- * fautif est mis en quarantaine, une entrée `recovery` est scellée dans la
- * chaîne et seules les entrées vérifiées avant la rupture sont conservées :
- * l'ajout n'est plus jamais bloqué définitivement, sans jamais blanchir les
- * données non vérifiées.
+ * The whole operation (read, verify, possible repair, write) runs under lock.
+ * If the ledger is tampered or truncated, the faulty file is quarantined, a
+ * `recovery` entry is sealed into the chain and only entries verified before
+ * the break are kept: the append is never permanently blocked, without ever
+ * whitewashing unverified data.
  */
 export function appendEntry(
   entry,
@@ -630,17 +627,17 @@ export function appendEntry(
 
 function requireNumber(value, name, [min, max]) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
-    throw new Error(`Champ ${name} invalide : ${value}`);
+    throw new Error(`Invalid ${name} field: ${value}`);
   }
 }
 
-export function appendPrediction(draft, options = {}) {
+export function buildPredictionEntry(draft, now = new Date()) {
   requireNumber(draft.marketProbability, 'marketProbability', [0, 1]);
   requireNumber(draft.aiProbability, 'aiProbability', [0, 1]);
   requireNumber(draft.confidence, 'confidence', [0, 1]);
-  if (!draft.marketId || !draft.question) throw new Error('Prédiction incomplète : marché manquant.');
+  if (!draft.marketId || !draft.question) throw new Error('Incomplete prediction: missing market.');
   if (!draft.marketEndDate || !Number.isFinite(Date.parse(draft.marketEndDate))) {
-    throw new Error('Prédiction refusée : date de résolution du marché absente.');
+    throw new Error('Prediction refused: market resolution date missing.');
   }
 
   const entry = {
@@ -666,12 +663,17 @@ export function appendPrediction(draft, options = {}) {
     marketEndDate: draft.marketEndDate,
     snapshot: draft.snapshot || {},
   };
-  return appendEntry(entry, options);
+  const nowDate = now instanceof Date ? now : new Date(now);
+  return { ...entry, id: randomUUID(), createdAt: entry.createdAt || nowDate.toISOString() };
 }
 
-export function appendResolution(draft, options = {}) {
-  if (!draft.marketId) throw new Error('Résolution sans marché.');
-  if (draft.outcome !== 0 && draft.outcome !== 1) throw new Error('Issue de résolution invalide.');
+export function appendPrediction(draft, options = {}) {
+  return appendEntry(buildPredictionEntry(draft, options.now || new Date()), options);
+}
+
+export function buildResolutionEntry(draft, now = new Date()) {
+  if (!draft.marketId) throw new Error('Resolution without market.');
+  if (draft.outcome !== 0 && draft.outcome !== 1) throw new Error('Invalid resolution outcome.');
   const entry = {
     type: 'resolution',
     createdAt: draft.createdAt || null,
@@ -686,5 +688,10 @@ export function appendResolution(draft, options = {}) {
     source: draft.source || 'gamma',
     marketEndDate: draft.marketEndDate || null,
   };
-  return appendEntry(entry, options);
+  const nowDate = now instanceof Date ? now : new Date(now);
+  return { ...entry, id: randomUUID(), createdAt: entry.createdAt || nowDate.toISOString() };
+}
+
+export function appendResolution(draft, options = {}) {
+  return appendEntry(buildResolutionEntry(draft, options.now || new Date()), options);
 }

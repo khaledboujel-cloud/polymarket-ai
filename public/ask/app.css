@@ -21,14 +21,14 @@
   --radius: 16px;
 }
 
-/* Seule valeur non chromatique du thème : light-dark() n'accepte que des couleurs. */
+/* Only non-color value in the theme: light-dark() only accepts colors. */
 @media (prefers-color-scheme: dark) {
   :root { --shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 18px 48px rgb(0 0 0 / 35%); }
 }
 
 * { box-sizing: border-box; }
 
-/* L'attribut hidden doit gagner contre les display: flex des états. */
+/* The hidden attribute must win over the states' display: flex. */
 [hidden] { display: none !important; }
 
 html { -webkit-text-size-adjust: 100%; }
@@ -51,7 +51,7 @@ body {
   gap: 2rem;
 }
 
-/* --- en-tête ------------------------------------------------------- */
+/* --- header -------------------------------------------------------- */
 
 .brand {
   display: inline-flex;
@@ -87,7 +87,7 @@ body {
   font-size: 1.05rem;
 }
 
-/* --- formulaire ---------------------------------------------------- */
+/* --- form ---------------------------------------------------------- */
 
 .ask { display: flex; flex-direction: column; gap: 0.9rem; }
 .field { display: flex; gap: 0.6rem; }
@@ -158,7 +158,7 @@ body {
 
 .chip:hover { border-color: var(--accent); background: var(--surface-2); }
 
-/* --- états --------------------------------------------------------- */
+/* --- states -------------------------------------------------------- */
 
 .state {
   margin-top: 1.6rem;
@@ -189,7 +189,7 @@ body {
 .error p { margin: 0.35rem 0 0; color: inherit; }
 .error pre { margin: 0.6rem 0 0; white-space: pre-wrap; font-size: 0.82rem; color: var(--muted); }
 
-/* --- réponse ------------------------------------------------------- */
+/* --- answer -------------------------------------------------------- */
 
 .result {
   margin-top: 1.6rem;
@@ -260,7 +260,7 @@ body {
 
 .note code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.95em; }
 
-/* --- pied ---------------------------------------------------------- */
+/* --- footer -------------------------------------------------------- */
 
 .foot {
   display: flex;

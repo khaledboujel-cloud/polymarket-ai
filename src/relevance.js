@@ -1,40 +1,40 @@
 /**
- * LA décision de pertinence — une seule, appliquée aux trois modes.
+ * THE relevance decision — a single one, applied to all three modes.
  *
- * Question posée : « Polymarket cote-t-il réellement le sujet de l'utilisateur ? »
+ * Question asked: "Does Polymarket actually quote the user's topic?"
  *
- * Trois conditions, toutes nécessaires :
- *   1. couverture sémantique — la part (pondérée par l'IDF) des concepts et
- *      tokens de la question retrouvée dans le marché. Un mot inconnu et rare
- *      (« capitale », « pain ») pèse lourd : son absence fait chuter la couverture.
- *      Les mots de variation (« monter ») sont des concepts, pas des sujets : ils
- *      comptent quand le marché parle de niveau, jamais comme du bruit.
- *   2. score global — évite qu'un marché cohérent sur la forme mais contredit
- *      sur les chiffres (magnitude 6 vs « 5,5+ ») passe la porte.
- *   3. concordance des chiffres — une année ou un seuil doit être retrouvé.
+ * Three conditions, all required:
+ *   1. semantic coverage — the IDF-weighted share of the question's concepts
+ *      and tokens found in the market. A rare unknown word ("capital",
+ *      "bread") weighs heavily: missing it drops coverage sharply.
+ *      Movement words ("rise") are concepts, not topics: they count when the
+ *      market talks about a level, never as noise.
+ *   2. overall score — prevents a market that looks right on the surface but
+ *      contradicts the numbers (magnitude 6 vs "5.5+") from passing.
+ *   3. number agreement — a year or threshold must be found.
  *
- * Le mode (champ / binaire / refus) en découle : `selectFromRanked` ne retient
- * un champ que si son marché d'ancrage passe cette porte, sinon il retombe sur
- * le binaire. Aucun chemin ne produit de réponse sans passer par ici.
+ * The mode (field / binary / refusal) follows from this: `selectFromRanked`
+ * keeps a field only if its anchor market passes this gate, otherwise it falls
+ * back to the binary. No path produces an answer without going through here.
  */
 export const POLICY = {
-  /** Couverture minimale du sujet (0–1). */
+  /** Minimum topic coverage (0–1). */
   MIN_COVERAGE: 0.55,
-  /** Score minimal du meilleur marché (0–100). */
+  /** Minimum score for the best market (0–100). */
   MIN_SCORE: 42,
   /**
-   * Quand la question contient des chiffres (année, seuil), le marché doit
-   * les retrouver TOUS. « magnitude 6 » ne doit pas être répondu par un marché
-   * « 6.5+ » au seul motif que l'année correspond.
+   * When the question contains numbers (year, threshold), the market must
+   * match ALL of them. "magnitude 6" must not be answered by a "6.5+" market
+   * just because the year matches.
    */
   MIN_NUMBER_RATIO: 1,
-  /** Un événement « champ » n'est retenu que s'il est le meilleur sujet à ce delta près. */
+  /** A "field" event is kept only if it is the best topic within this delta. */
   FIELD_TOLERANCE: 6,
 };
 
 /**
- * @param {object|null} best meilleur marché scoré
- * @param {object|null} field événement « champ » candidat (déjà ancré)
+ * @param {object|null} best best-scored market
+ * @param {object|null} field candidate "field" event (already anchored)
  */
 export function decideRelevance(best, field = null) {
   if (!best) {
