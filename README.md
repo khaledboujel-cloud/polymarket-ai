@@ -270,13 +270,15 @@ LIVE=1 npm run test:live  # 3 tests against the real Polymarket APIs + news
 - Interface tested in the browser (home, markets, detail + chart, history,
   alerts, method, mobile 390 px) with no console errors.
 
-**Not verified (to do with your keys):**
+**Verified on the deployed site (Cloudflare Workers + D1):**
 
-- Call to a real LLM provider (OpenAI, OpenRouter, Mistral, Ollama…): no key
-  was present in the environment. The pipeline is ready: just fill in `.env`.
-- Brier / calibration scores on **actually resolved** markets: the shipped
-  ledger is empty (no made-up predictions without AI). The resolved branches of
-  the interface were verified with temporary demo data.
+- Real OpenRouter calls on preview and production: on-demand AI estimate,
+  AI chat, market refresh and hash-chained ledger persistence.
+
+**Not verified:**
+
+- Brier / calibration scores on **actually resolved** markets: the resolved
+  branches of the interface were verified with temporary demo data only.
 
 ## Known limitations
 
