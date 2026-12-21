@@ -322,7 +322,7 @@ The repository ships a Cloudflare Workers port of the server in
 - **Configuration**: set `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` (and
   optional `LLM_FALLBACK_MODELS`, `LLM_REASONING`) as Worker secrets/variables.
   Worker defaults keep the catalog lean inside the subrequest budget
-  (`MARKETS_PER_CATEGORY=2`, `MARKETS_LIMIT=14`, `AI_MAX_PER_CYCLE=1`).
+  (`MARKETS_PER_CATEGORY=1`, `MARKETS_LIMIT=7`, `AI_MAX_PER_CYCLE=1`).
 - **Local verification**: `npx wrangler dev` (config in `wrangler.toml`,
   `run_worker_first = true`).
 - **Deployment manifest**: `sites-manifest.json` (entrypoint, `nodejs_compat`,

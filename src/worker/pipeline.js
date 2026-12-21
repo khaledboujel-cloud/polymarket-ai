@@ -55,7 +55,7 @@ async function resolvePending({ store, ledger, markets, now, deps, log }) {
 
   const done = [];
   const errors = [];
-  for (const { prediction } of candidates.slice(0, 10)) {
+  for (const { prediction } of candidates.slice(0, 4)) {
     try {
       const res = await fetchResolution(prediction.marketId, prediction.snapshot?.outcomeIndex ?? 0);
       if (!res) continue;

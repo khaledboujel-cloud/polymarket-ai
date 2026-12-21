@@ -12,8 +12,8 @@ import { handleRequest, refreshIfStale } from './worker/app.js';
 const WORKER_DEFAULTS = {
   // The Worker runs on a subrequest budget per invocation: keep the catalog
   // lean and let the AI cycle estimate one market at a time.
-  MARKETS_PER_CATEGORY: '2',
-  MARKETS_LIMIT: '14',
+  MARKETS_PER_CATEGORY: '1',
+  MARKETS_LIMIT: '7',
   HISTORY_REFRESH_MINUTES: '60',
   AI_MAX_PER_CYCLE: '1',
 };
